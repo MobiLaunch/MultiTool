@@ -17,10 +17,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          # The action's default includes the removed SDK package "tools".
+          # Install only platform-tools here; platform/build-tools are pinned below.
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
