@@ -1,0 +1,202 @@
+package com.mobilaunch.multitool.usb
+
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
+import java.io.Closeable
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
+
+/** USB Mass Storage Bulk-Only Transport writer. Streams bounded chunks, not whole images. */
+class UsbMassStorageWriter(
+    private val connection: UsbDeviceConnection,
+    device: UsbDevice,
+    private val timeoutMs: Int = 15_000
+) : Closeable {
+    private val intf: UsbInterface
+    private val bulkIn: UsbEndpoint
+    private val bulkOut: UsbEndpoint
+    private val tags = AtomicInteger(1)
+    private var closed = false
+    val capacity: Capacity
+
+    data class Capacity(val blocks: Long, val blockSize: Int) {
+        val bytes: Long get() = Math.multiplyExact(blocks, blockSize.toLong())
+    }
+    data class WriteResult(val bytesWritten: Long, val deviceCapacityBytes: Long)
+
+    init {
+        val endpoints = findMassStorageInterface(device) ?: error("No USB Mass Storage BOT interface found.")
+        intf = endpoints.first
+        bulkIn = endpoints.second
+        bulkOut = endpoints.third
+        check(connection.claimInterface(intf, true)) { "Unable to claim USB storage interface." }
+        try {
+            capacity = readCapacity()
+        } catch (t: Throwable) {
+            connection.releaseInterface(intf)
+            throw t
+        }
+    }
+
+    fun writeImage(input: InputStream, imageSize: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): WriteResult {
+        check(!closed) { "Writer is closed." }
+        require(imageSize > 0) { "Image is empty." }
+        require(imageSize % capacity.blockSize == 0L) { "Image is not aligned to " + capacity.blockSize + "-byte sectors." }
+        require(imageSize <= capacity.bytes) { "Image exceeds USB device capacity." }
+        val blockSize = capacity.blockSize
+        val buffer = ByteArray((CHUNK_BYTES / blockSize).coerceAtLeast(1) * blockSize)
+        var written = 0L
+        var lba = 0L
+        while (written < imageSize) {
+            val length = minOf(buffer.size.toLong(), imageSize - written).toInt()
+            readFully(input, buffer, length)
+            val blocks = length / blockSize
+            writeBlocks(lba, blocks, buffer, length)
+            written += length
+            lba += blocks
+            onProgress(written, imageSize)
+        }
+        synchronizeCache()
+        return WriteResult(written, capacity.bytes)
+    }
+
+    private fun readCapacity(): Capacity {
+        val data = command(byteArrayOf(0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0), 8, true)
+        val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
+        val lastLba = bb.int.toLong() and 0xffff_ffffL
+        val blockSize = bb.int
+        require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
+        return Capacity(lastLba + 1, blockSize)
+    }
+
+    private fun writeBlocks(lba: Long, blocks: Int, data: ByteArray, length: Int) {
+        val cdb = if (lba <= 0xffff_ffffL && blocks <= 0xffff) {
+            ByteArray(10).also {
+                it[0] = 0x2A
+                putInt(it, 2, lba.toInt())
+                putShort(it, 7, blocks)
+            }
+        } else {
+            ByteArray(16).also {
+                it[0] = 0x8A.toByte()
+                putLong(it, 2, lba)
+                putInt(it, 10, blocks)
+            }
+        }
+        val currentTag = nextTag()
+        bulkOutExact(buildCbw(currentTag, length, cdb, false))
+        bulkOutExact(data.copyOf(length))
+        readAndCheckCsw(currentTag)
+    }
+
+    private fun synchronizeCache() {
+        command(byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, false)
+    }
+
+    private fun command(cdb: ByteArray, dataLength: Int, input: Boolean): ByteArray {
+        val currentTag = nextTag()
+        bulkOutExact(buildCbw(currentTag, dataLength, cdb, input))
+        val data = if (input && dataLength > 0) bulkInExact(dataLength) else ByteArray(0)
+        readAndCheckCsw(currentTag)
+        return data
+    }
+
+    private fun buildCbw(currentTag: Int, length: Int, cdb: ByteArray, input: Boolean): ByteArray {
+        require(cdb.size in 1..16)
+        return ByteBuffer.allocate(31).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0x43425355)
+            putInt(currentTag)
+            putInt(length)
+            put(if (input) 0x80.toByte() else 0)
+            put(0)
+            put(cdb.size.toByte())
+            put(cdb.copyOf(16))
+        }.array()
+    }
+
+    private fun readAndCheckCsw(expectedTag: Int) {
+        val bb = ByteBuffer.wrap(bulkInExact(13)).order(ByteOrder.LITTLE_ENDIAN)
+        val signature = bb.int
+        val returnedTag = bb.int
+        bb.int
+        val status = bb.get().toInt() and 0xff
+        check(signature == 0x53425355) { "Invalid BOT status signature." }
+        check(returnedTag == expectedTag) { "BOT command tag mismatch." }
+        check(status == 0) { "USB device reported SCSI command failure: " + status }
+    }
+
+    private fun bulkOutExact(bytes: ByteArray) {
+        var offset = 0
+        while (offset < bytes.size) {
+            val count = connection.bulkTransfer(bulkOut, bytes, offset, bytes.size - offset, timeoutMs)
+            check(count > 0) { "USB bulk OUT failed or timed out." }
+            offset += count
+        }
+    }
+
+    private fun bulkInExact(length: Int): ByteArray {
+        val result = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val count = connection.bulkTransfer(bulkIn, result, offset, length - offset, timeoutMs)
+            check(count > 0) { "USB bulk IN failed or timed out." }
+            offset += count
+        }
+        return result
+    }
+
+    private fun nextTag() = tags.getAndIncrement()
+
+    override fun close() {
+        if (!closed) {
+            closed = true
+            connection.releaseInterface(intf)
+            connection.close()
+        }
+    }
+
+    companion object {
+        private const val CHUNK_BYTES = 16 * 1024
+
+        private fun findMassStorageInterface(device: UsbDevice): Triple<UsbInterface, UsbEndpoint, UsbEndpoint>? {
+            for (i in 0 until device.interfaceCount) {
+                val intf = device.getInterface(i)
+                if (intf.interfaceClass != 8 || intf.interfaceSubclass != 6 || intf.interfaceProtocol != 0x50) continue
+                var input: UsbEndpoint? = null
+                var output: UsbEndpoint? = null
+                for (e in 0 until intf.endpointCount) {
+                    val endpoint = intf.getEndpoint(e)
+                    if (endpoint.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
+                    if (endpoint.direction == UsbConstants.USB_DIR_IN) input = endpoint else output = endpoint
+                }
+                if (input != null && output != null) return Triple(intf, input, output)
+            }
+            return null
+        }
+
+        private fun readFully(input: InputStream, buffer: ByteArray, length: Int) {
+            var offset = 0
+            while (offset < length) {
+                val count = input.read(buffer, offset, length - offset)
+                if (count < 0) throw java.io.EOFException("Image ended before its declared size.")
+                if (count > 0) offset += count
+            }
+        }
+
+        private fun putInt(target: ByteArray, offset: Int, value: Int) {
+            for (i in 0..3) target[offset + i] = (value ushr (24 - i * 8)).toByte()
+        }
+        private fun putShort(target: ByteArray, offset: Int, value: Int) {
+            target[offset] = (value ushr 8).toByte()
+            target[offset + 1] = value.toByte()
+        }
+        private fun putLong(target: ByteArray, offset: Int, value: Long) {
+            for (i in 0..7) target[offset + i] = (value ushr (56 - i * 8)).toByte()
+        }
+    }
+}
