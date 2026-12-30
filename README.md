@@ -51,3 +51,8 @@ Upstream: https://github.com/sebanc/brunch
 After verifying the official release archive digest, MultiTool can inspect the gzip-compressed tar archive and extract the four expected installer components into an app-private preparation folder: \`chromeos-install.sh\`, \`efi_legacy.img\`, \`efi_secure.img\`, and \`rootc.img\`. It rejects missing/duplicate required files, non-regular entries, invalid declared sizes, truncated entries, and excessive entry counts; unrelated archive entries are not extracted. The archive itself is verified before this step.
 
 This still does not create a ChromeOS disk image. Upstream's installer performs partition-table creation and copies ChromeOS recovery partitions, ROOTC and EFI content. The documented workflow expects Linux and tools such as \`cgpt\` and \`pv\`; Android's normal app sandbox does not provide the privileged loop-device, mount and block-device environment assumed by that script. See the [upstream build/installation notes](https://github.com/sebanc/brunch/blob/main/Readme/Building.md) and [Windows installation guide](https://github.com/sebanc/brunch/blob/main/Readme/install-with-windows.md).
+
+
+### Exporting prepared Brunch files
+
+After MultiTool verifies and prepares the Brunch framework, use **Export Brunch bundle (ZIP)** to save the four installer files and a SHA-256 manifest through Android’s system save-file picker. The export is a portable framework bundle; it is not a completed ChromeOS disk image.

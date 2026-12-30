@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
             var brunchArchive by remember { mutableStateOf<File?>(null) }
             var preparedBrunchDirectory by remember { mutableStateOf<File?>(null) }
             var preparingBrunch by remember { mutableStateOf(false) }
+            var exportingBrunch by remember { mutableStateOf(false) }
             var brunchStatus by remember { mutableStateOf("Select your PC processor family to find the matching Brunch recovery board.") }
             var brunchLoading by remember { mutableStateOf(false) }
             var downloadingBrunch by remember { mutableStateOf(false) }
@@ -117,6 +118,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val exportBrunchBundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+                if (uri != null) {
+                    val directory = preparedBrunchDirectory
+                    if (directory == null) brunchStatus = "Prepare the Brunch framework before exporting it."
+                    else { exportingBrunch = true; brunchStatus = "Creating verified Brunch ZIP bundle…"
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val output = contentResolver.openOutputStream(uri, "w") ?: error("Android could not open the selected export destination.")
+                                val result = output.use { BrunchBundleExporter.writeZip(directory, it) }
+                                runOnUiThread { brunchStatus = "Export complete · " + result.fileCount + " files · " + formatBytes(result.totalBytes) + " · SHA-256 manifest included."; exportingBrunch = false }
+                            } catch (t: Throwable) { runOnUiThread { brunchStatus = "Brunch export failed: " + (t.message ?: t.javaClass.simpleName); exportingBrunch = false } }
+                        }
+                    }
+                }
+            }
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Scaffold { padding ->
                     Column(
@@ -275,6 +291,10 @@ class MainActivity : ComponentActivity() {
                                     preparedBrunchDirectory?.let { directory ->
                                         Text("Prepared folder: " + directory.name, style = MaterialTheme.typography.bodySmall)
                                         Text("Contains chromeos-install.sh, efi_legacy.img, efi_secure.img and rootc.img.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Button(modifier = Modifier.fillMaxWidth(), enabled = !exportingBrunch && !preparingBrunch, onClick = {
+                                            val tag = brunchRelease?.tag?.replace(Regex("[^A-Za-z0-9._-]"), "_") ?: "framework"
+                                            exportBrunchBundle.launch("Brunch-" + tag + ".zip")
+                                        }) { Text(if (exportingBrunch) "Exporting bundle…" else "Export Brunch bundle (ZIP)") }
                                     }
                                 }
                                 Text(brunchStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
