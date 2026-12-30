@@ -18,6 +18,77 @@ object WindowsIsoMediaPreparer {
         data class Rejected(val reason: String) : Result()
     }
 
+    sealed class TargetResult {
+        data class Ready(
+            val mediaPlan: WindowsMediaPlanner.Plan,
+            val partitionTable: PartitionTableImage.Image,
+            val layout: Fat32Formatter.Layout,
+            val volumeMetadataWrites: List<PartitionTableImage.SectorWrite>,
+            val payload: Result.Ready
+        ) : TargetResult()
+        data class RequiresWimSplit(val paths: List<String>) : TargetResult()
+        data class Rejected(val reason: String) : TargetResult()
+    }
+
+    /** Builds partition-table, FAT32-format and payload plans from a Windows ISO and USB capacity. */
+    fun prepareTarget(
+        sourceFiles: List<WindowsFileCopyPlanner.SourceFile>,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        firmware: WindowsMediaPlanner.Firmware,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+    ): TargetResult {
+        val installWim = sourceFiles.singleOrNull {
+            it.path.substringAfterLast('/').equals("install.wim", true)
+        }?.sizeBytes
+        val installEsd = sourceFiles.singleOrNull {
+            it.path.substringAfterLast('/').equals("install.esd", true)
+        }?.sizeBytes
+        val planned = WindowsMediaPlanner.plan(WindowsMediaPlanner.Request(
+            targetBytes = targetBytes,
+            logicalSectorBytes = logicalSectorBytes,
+            firmware = firmware,
+            fileSystem = WindowsMediaPlanner.FileSystem.FAT32,
+            installWimBytes = installWim,
+            installEsdBytes = installEsd
+        ))
+        val mediaPlan = when (planned) {
+            is WindowsMediaPlanner.Result.Ready -> planned.plan
+            is WindowsMediaPlanner.Result.Rejected -> return TargetResult.Rejected(planned.reason)
+        }
+        if (mediaPlan.splitInstallWim) {
+            return TargetResult.RequiresWimSplit(sourceFiles.filter {
+                it.path.substringAfterLast('/').equals("install.wim", true) &&
+                    it.sizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
+            }.map { it.path })
+        }
+        return try {
+            val (layout, volumeWrites) = Fat32Formatter.build(mediaPlan)
+            val partitionTable = PartitionTableImage.build(mediaPlan)
+            when (val payload = prepare(sourceFiles, layout, safetyReserveBytes)) {
+                is Result.Ready -> TargetResult.Ready(mediaPlan, partitionTable, layout, volumeWrites, payload)
+                is Result.RequiresWimSplit -> TargetResult.RequiresWimSplit(payload.paths)
+                is Result.Rejected -> TargetResult.Rejected(payload.reason)
+            }
+        } catch (failure: ArithmeticException) {
+            TargetResult.Rejected("Windows media target geometry exceeds supported size arithmetic.")
+        } catch (failure: IllegalArgumentException) {
+            TargetResult.Rejected(failure.message ?: "Windows media target could not be prepared.")
+        }
+    }
+
+    fun prepareTarget(
+        catalog: Iso9660FileCatalog,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        firmware: WindowsMediaPlanner.Firmware,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+    ): TargetResult = try {
+        prepareTarget(catalog.sourceFiles(), targetBytes, logicalSectorBytes, firmware, safetyReserveBytes)
+    } catch (failure: IllegalArgumentException) {
+        TargetResult.Rejected(failure.message ?: "The ISO catalog is not safe to use as a Windows source.")
+    }
+
     fun prepare(
         catalog: Iso9660FileCatalog,
         layout: Fat32Formatter.Layout,

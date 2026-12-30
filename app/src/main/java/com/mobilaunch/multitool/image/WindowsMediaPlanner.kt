@@ -29,8 +29,9 @@ object WindowsMediaPlanner {
   if(r.fileSystem==FileSystem.FAT32&&(r.installEsdBytes?:0L)>FAT32_MAX_FILE_BYTES)return Result.Rejected("install.esd exceeds FAT32's per-file limit. A verified ESD-to-WIM conversion or supported NTFS workflow is required; arbitrary byte splitting is invalid.")
   val warnings=mutableListOf<String>()
   if(split)warnings+="install.wim exceeds FAT32's per-file limit and must be split into valid Windows .swm segments using a WIM-aware implementation before copying."
-  if(r.fileSystem==FileSystem.NTFS)warnings+="Legacy BIOS NTFS layout is planned, but NTFS formatting, boot-sector installation and Windows boot-file copy are not implemented yet."
-  if(r.firmware==Firmware.UEFI)warnings+="GPT/FAT32 UEFI layout is planned, but partition-table writing, FAT32 formatting and boot-file installation are not implemented yet."
+  if(r.fileSystem==FileSystem.NTFS)warnings+="Legacy BIOS NTFS is only a layout proposal; NTFS formatting, boot-sector installation and Windows boot-file copy are not implemented."
+  if(r.firmware==Firmware.UEFI)warnings+="GPT/FAT32 partition-table and payload-writing components are available, but Windows UEFI bootability still needs end-to-end media and hardware validation."
+  if(r.firmware==Firmware.LEGACY_BIOS&&r.fileSystem==FileSystem.FAT32)warnings+="MBR/FAT32 legacy-BIOS layout is prepared, but bootability still needs end-to-end media and hardware validation."
   val p=Partition(1,first,count,bytes,r.fileSystem,if(table==PartitionTable.MBR)if(r.fileSystem==FileSystem.NTFS)0x07 else 0x0c else null,table==PartitionTable.MBR)
   return Result.Ready(Plan(table,r.logicalSectorBytes,r.targetBytes,listOf(p),split,warnings))
  }
