@@ -39,17 +39,20 @@ object WindowsUsbMediaPreparer {
         logicalSectorBytes: Int,
         safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
     ): Result {
-        val sources = try {
-            catalog.sourceFiles()
-        } catch (failure: IllegalArgumentException) {
-            return Result.Rejected(failure.message ?: "ISO file catalog cannot be copied safely.")
-        }
-        return when (val result = prepare(
-            sources, targetBytes, logicalSectorBytes, safetyReserveBytes,
-            udfFileSizes = catalog.udfFileSizes()
-        )) {
-            is Result.Ready -> result.copy(sourceCatalog = catalog)
-            else -> result
+        return try {
+            val sources = catalog.sourceFiles()
+            when (val result = prepare(
+                sources, targetBytes, logicalSectorBytes, safetyReserveBytes,
+                udfFileSizes = catalog.udfFileSizes()
+            )) {
+                is Result.Ready -> result.copy(sourceCatalog = catalog)
+                else -> result
+            }
+        } catch (failure: Exception) {
+            Result.Rejected(
+                "ISO/UDF metadata could not be safely validated: " +
+                    (failure.message ?: failure.javaClass.simpleName)
+            )
         }
     }
 
