@@ -174,13 +174,7 @@ class MainActivity : ComponentActivity() {
                                             imageInspection = null
                                             scope.launch(Dispatchers.IO) {
                                                 try {
-                                                    val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
-                                                        ?: error("Could not open image for seekable inspection.")
-                                                    val report = descriptor.use { parcel ->
-                                                        FileInputStream(parcel.fileDescriptor).use { stream ->
-                                                            DiskImageInspector.inspect(stream.channel, sourceSize)
-                                                        }
-                                                    }
+                                                    val report = inspectImageUri(sourceUri, sourceSize)
                                                     runOnUiThread { imageInspection = report; inspectingImage = false }
                                                 } catch (t: Throwable) {
                                                     runOnUiThread {
@@ -464,11 +458,7 @@ class MainActivity : ComponentActivity() {
                                 scope.launch(Dispatchers.IO) {
                                     var expandedSparseFile: File? = null
                                     try {
-                                        val initialInspection = contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-                                            FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
-                                                DiskImageInspector.inspect(channel, size)
-                                            }
-                                        } ?: error("Could not open the selected image for safety inspection.")
+                                        val initialInspection = inspectImageUri(uri, size)
                                         if (initialInspection.format == "Android sparse") {
                                             runOnUiThread { status = "Expanding Android sparse image into a verified raw image…" }
                                             val expanded = File(cacheDir, "multitool-expanded-${System.currentTimeMillis()}.img")
@@ -605,4 +595,55 @@ class MainActivity : ComponentActivity() {
             return String.format(Locale.US, "%.1f %s", value, units[unit])
         }
     }
+
+    /**
+     * SAF providers may return non-seekable pipes for cloud/document URIs.
+     * ISO9660/UDF/GPT inspection needs random access, so fall back to a
+     * bounded-memory cache copy when positional FileChannel reads are unsupported.
+     */
+    private fun inspectImageUri(uri: Uri, expectedSize: Long): DiskImageInspector.Report {
+        require(expectedSize >= 512L) { "Image is too small to inspect." }
+        val descriptor = contentResolver.openFileDescriptor(uri, "r")
+            ?: error("Could not open the selected image.")
+        val seekableResult = try {
+            descriptor.use { parcel ->
+                FileInputStream(parcel.fileDescriptor).use { stream ->
+                    DiskImageInspector.inspect(stream.channel, expectedSize)
+                }
+            }
+        } catch (failure: java.io.IOException) {
+            null
+        } catch (failure: UnsupportedOperationException) {
+            null
+        }
+        if (seekableResult != null) return seekableResult
+
+        val staged = File.createTempFile("multitool-inspect-", ".img", cacheDir)
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: error("Could not reopen the selected image for seekable inspection.")
+            var copied = 0L
+            input.use { source ->
+                staged.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        output.write(buffer, 0, count)
+                        copied += count.toLong()
+                    }
+                }
+            }
+            check(copied == expectedSize) {
+                "Image staging was incomplete: expected $expectedSize bytes, received $copied."
+            }
+            return FileInputStream(staged).use { stream ->
+                DiskImageInspector.inspect(stream.channel, copied)
+            }
+        } finally {
+            staged.delete()
+        }
+    }
+
 }
