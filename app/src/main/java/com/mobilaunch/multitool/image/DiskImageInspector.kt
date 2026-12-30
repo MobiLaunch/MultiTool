@@ -17,8 +17,9 @@ object DiskImageInspector {
         require(imageSize >= SECTOR) { "Image is too small to contain a partition table." }
         val bytes = readPrefix(input, minOf(imageSize, MAX_BYTES.toLong()).toInt())
         require(bytes.size >= SECTOR) { "Could not read the image's first sector." }
+        detectNonRawFormat(bytes, imageSize)?.let { return it }
         val hasMbr = (bytes[510].toInt() and 255) == 0x55 && (bytes[511].toInt() and 255) == 0xaa
-        if (!hasMbr) return Report("Unknown", false, "No valid MBR signature was found.", emptyList(), listOf("Unsupported, truncated, or sparse image."))
+        if (!hasMbr) return Report("Unknown", false, "No recognized partition table or disk-image signature was found.", emptyList(), listOf("The image format is unknown. It may still be a raw image, but its bootability could not be verified."))
         val protective = (0 until 4).any { (bytes[446 + it * 16 + 4].toInt() and 255) == 0xee }
         if (bytes.size < SECTOR * 2 || String(bytes, SECTOR, 8, Charsets.US_ASCII) != "EFI PART") {
             if (protective) return Report("MBR", false, "Protective MBR found, but the primary GPT header is missing.", emptyList(),
@@ -66,6 +67,36 @@ object DiskImageInspector {
         if (partitions.isEmpty()) warnings += "No allocated GPT partitions were found."
         val recognized = partitions.count { it.type != "Unknown" }
         return Report("GPT", true, "Valid primary GPT · " + partitions.size + " partition(s) · " + recognized + " recognized EFI/ChromeOS partition(s).", partitions, warnings)
+    }
+
+
+    private fun detectNonRawFormat(bytes: ByteArray, imageSize: Long): Report? {
+        if (bytes.size >= 28 && ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int == 0xed26ff3a.toInt()) {
+            val h = ByteBuffer.wrap(bytes, 0, 28).order(ByteOrder.LITTLE_ENDIAN)
+            val major = h.getShort(4).toInt() and 0xffff
+            val minor = h.getShort(6).toInt() and 0xffff
+            val fileHeaderSize = h.getShort(8).toInt() and 0xffff
+            val chunkHeaderSize = h.getShort(10).toInt() and 0xffff
+            val blockSize = h.getInt(12).toLong() and 0xffffffffL
+            val totalBlocks = h.getInt(16).toLong() and 0xffffffffL
+            val totalChunks = h.getInt(20).toLong() and 0xffffffffL
+            val plausible = major == 1 && fileHeaderSize in 28..4096 && chunkHeaderSize in 12..4096 &&
+                blockSize in 1..(1024L * 1024L) && (blockSize and (blockSize - 1)) == 0L &&
+                totalBlocks > 0 && totalChunks > 0 && totalBlocks <= Long.MAX_VALUE / blockSize
+            val expandedSize = if (plausible) totalBlocks * blockSize else 0L
+            val detail = if (plausible) " · expanded size $expandedSize bytes · version $major.$minor" else " · malformed header fields"
+            return Report("Android sparse", false,
+                "Android sparse image detected$detail. It must be expanded before raw USB flashing.",
+                emptyList(), listOf("Sparse images are not raw disk images; writing this file directly would produce unusable media."))
+        }
+        val isoOffset = 16L * 2048L + 1L
+        if (imageSize >= isoOffset + 5 && bytes.size >= isoOffset.toInt() + 6 &&
+            String(bytes, isoOffset.toInt(), 5, Charsets.US_ASCII) == "CD001" &&
+            (bytes[isoOffset.toInt() + 5].toInt() and 255) == 1) {
+            return Report("ISO9660", true, "ISO 9660 image detected. Boot support depends on the image's boot catalog and target firmware.",
+                emptyList(), listOf("ISO detection confirms the filesystem descriptor only; it does not prove that this image is bootable."))
+        }
+        return null
     }
 
     private fun inspectMbr(bytes: ByteArray, imageSize: Long): Report {

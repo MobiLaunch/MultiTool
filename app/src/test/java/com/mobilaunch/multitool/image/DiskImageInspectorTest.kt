@@ -26,6 +26,37 @@ class DiskImageInspectorTest {
         assertTrue(report.summary.contains("CRC32"))
     }
 
+
+    @Test fun detectsAndroidSparseImageAndMarksItUnsafeForRawFlash() {
+        val image = ByteArray(4096)
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0, 0xed26ff3a.toInt())
+            putShort(4, 1)
+            putShort(6, 0)
+            putShort(8, 28)
+            putShort(10, 12)
+            putInt(12, 4096)
+            putInt(16, 100)
+            putInt(20, 2)
+        }
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertEquals("Android sparse", report.format)
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("expanded"))
+    }
+
+    @Test fun detectsIso9660WithoutClaimingItIsBootable() {
+        val image = ByteArray(40 * 2048)
+        val offset = 16 * 2048
+        image[offset] = 1
+        System.arraycopy("CD001".toByteArray(Charsets.US_ASCII), 0, image, offset + 1, 5)
+        image[offset + 6] = 1
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertEquals("ISO9660", report.format)
+        assertTrue(report.valid)
+        assertTrue(report.warnings.any { it.contains("does not prove") })
+    }
+
     @Test fun decodesLegacyMbrPartitionEntries() {
         val image = ByteArray(100 * 512)
         image[510] = 0x55
