@@ -21,6 +21,15 @@ class DiskImageInspectorTest {
         assertEquals("ChromeOS kernel", report.partitions[1].type)
     }
 
+    @Test fun rejectsOverflowingGptEntryArrayLba() {
+        val image = makeGpt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putLong(512 + 72, Long.MAX_VALUE)
+        refreshHeaderCrc(image, 512)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("overflow"))
+    }
+
     @Test fun rejectsCorruptHeaderChecksum() {
         val image = makeGpt()
         image[512 + 20] = (image[512 + 20].toInt() xor 1).toByte()
@@ -170,6 +179,13 @@ class DiskImageInspectorTest {
         return image
     }
 
+
+    private fun refreshHeaderCrc(image: ByteArray, offset: Int) {
+        val size = ByteBuffer.wrap(image, offset, 512).slice().order(ByteOrder.LITTLE_ENDIAN).getInt(12)
+        for (i in offset + 16..offset + 19) image[i] = 0
+        val value = CRC32().apply { update(image, offset, size) }.value.toInt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(offset + 16, value)
+    }
 
     private fun makeGptWithBackup(): ByteArray {
         val image = makeGpt()
