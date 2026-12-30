@@ -1,0 +1,104 @@
+package com.mobilaunch.multitool.image
+
+import java.io.InputStream
+
+/**
+ * Builds a complete, non-destructive UEFI Windows USB plan from an ISO catalog and target geometry.
+ * The returned plan includes GPT/ESP metadata, FAT32 geometry and the validated file allocation.
+ */
+object WindowsUsbMediaPreparer {
+    sealed class Result {
+        data class Ready(
+            val partitionPlan: WindowsMediaPlanner.Plan,
+            val partitionTable: PartitionTableImage.Image,
+            val fat32Layout: Fat32Formatter.Layout,
+            val fat32MetadataWrites: List<PartitionTableImage.SectorWrite>,
+            val windowsFiles: WindowsIsoMediaPreparer.Result.Ready,
+            val warnings: List<String>,
+            private val sourceCatalog: Iso9660FileCatalog? = null
+        ) : Result() {
+            /** Opens the exact source extent associated with a planned destination file. */
+            fun openSource(file: WindowsFileCopyPlanner.PlannedFile): InputStream {
+                val catalog = requireNotNull(sourceCatalog) {
+                    "This plan was prepared from a file list only; an ISO catalog is required to open source streams."
+                }
+                val planned = windowsFiles.manifest.files.singleOrNull {
+                    it.destinationPath.equals(file.destinationPath, true)
+                } ?: throw IllegalArgumentException("File is not part of this prepared Windows media plan.")
+                require(planned == file) { "Source file metadata differs from the prepared manifest." }
+                return catalog.open(planned.sourcePath)
+            }
+        }
+        data class RequiresWimSplit(val paths: List<String>) : Result()
+        data class Rejected(val reason: String) : Result()
+    }
+
+    fun prepare(
+        catalog: Iso9660FileCatalog,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+    ): Result {
+        val sources = try {
+            catalog.sourceFiles()
+        } catch (failure: IllegalArgumentException) {
+            return Result.Rejected(failure.message ?: "ISO file catalog cannot be copied safely.")
+        }
+        return when (val result = prepare(sources, targetBytes, logicalSectorBytes, safetyReserveBytes)) {
+            is Result.Ready -> result.copy(sourceCatalog = catalog)
+            else -> result
+        }
+    }
+
+    fun prepare(
+        sourceFiles: List<WindowsFileCopyPlanner.SourceFile>,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES,
+        firmware: WindowsMediaPlanner.Firmware = WindowsMediaPlanner.Firmware.UEFI
+    ): Result {
+        if (firmware != WindowsMediaPlanner.Firmware.UEFI) {
+            return Result.Rejected("Legacy BIOS boot-sector installation is not implemented yet; use UEFI media for now.")
+        }
+        return try {
+            val installWim = sourceFiles.firstOrNull { it.path.equals("SOURCES/INSTALL.WIM", true) }?.sizeBytes
+            val installEsd = sourceFiles.firstOrNull { it.path.equals("SOURCES/INSTALL.ESD", true) }?.sizeBytes
+            val planned = WindowsMediaPlanner.plan(
+                WindowsMediaPlanner.Request(
+                    targetBytes = targetBytes,
+                    logicalSectorBytes = logicalSectorBytes,
+                    firmware = firmware,
+                    fileSystem = WindowsMediaPlanner.FileSystem.FAT32,
+                    installWimBytes = installWim,
+                    installEsdBytes = installEsd
+                )
+            )
+            val mediaPlan = when (planned) {
+                is WindowsMediaPlanner.Result.Ready -> planned.plan
+                is WindowsMediaPlanner.Result.Rejected -> return Result.Rejected(planned.reason)
+            }
+            if (mediaPlan.splitInstallWim) {
+                return Result.RequiresWimSplit(
+                    sourceFiles.filter { it.path.equals("SOURCES/INSTALL.WIM", true) }.map { it.path }
+                )
+            }
+            val partitionTable = PartitionTableImage.build(mediaPlan)
+            val (layout, fatMetadata) = Fat32Formatter.build(mediaPlan)
+            val prepared = when (val result = WindowsIsoMediaPreparer.prepare(
+                sourceFiles, layout, safetyReserveBytes
+            )) {
+                is WindowsIsoMediaPreparer.Result.Ready -> result
+                is WindowsIsoMediaPreparer.Result.RequiresWimSplit -> return Result.RequiresWimSplit(result.paths)
+                is WindowsIsoMediaPreparer.Result.Rejected -> return Result.Rejected(result.reason)
+            }
+            Result.Ready(
+                mediaPlan, partitionTable, layout, fatMetadata, prepared,
+                mediaPlan.warnings + "UEFI bootability still requires physical firmware and USB validation."
+            )
+        } catch (failure: ArithmeticException) {
+            Result.Rejected("Windows USB plan exceeds supported size arithmetic.")
+        } catch (failure: IllegalArgumentException) {
+            Result.Rejected(failure.message ?: "Windows USB media could not be prepared.")
+        }
+    }
+}

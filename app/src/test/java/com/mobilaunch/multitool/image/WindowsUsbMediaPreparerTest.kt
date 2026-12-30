@@ -1,0 +1,64 @@
+package com.mobilaunch.multitool.image
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class WindowsUsbMediaPreparerTest {
+    private val targetBytes = 16L * 1024L * 1024L * 1024L
+    private val files = listOf(
+        WindowsFileCopyPlanner.SourceFile("BOOTMGR", 512L),
+        WindowsFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 1024L),
+        WindowsFileCopyPlanner.SourceFile("SOURCES/BOOT.WIM", 2048L),
+        WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", 4096L)
+    )
+
+    @Test fun preparesGptEspFat32AndWindowsDirectoryTree() {
+        val result = WindowsUsbMediaPreparer.prepare(files, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue("Unexpected result: $result", result is WindowsUsbMediaPreparer.Result.Ready)
+        val ready = result as WindowsUsbMediaPreparer.Result.Ready
+        assertEquals(WindowsMediaPlanner.PartitionTable.GPT, ready.partitionPlan.partitionTable)
+        assertEquals(WindowsMediaPlanner.FileSystem.FAT32, ready.partitionPlan.partitions.single().fileSystem)
+        assertEquals(ready.partitionPlan.partitions.single().startLba, ready.fat32Layout.partitionStartLba)
+        assertTrue(ready.partitionTable.writes.any { it.lba == 1L })
+        assertTrue(ready.partitionTable.writes.any { it.lba == 2L })
+        assertTrue(ready.windowsFiles.directories.any { it.path == "EFI/BOOT" })
+        val entrySector = ready.partitionTable.writes.single { it.lba == 2L }.bytes
+        assertArrayEquals(
+            byteArrayOf(0x28, 0x73, 0x2a, 0xc1.toByte(), 0x1f, 0xf8.toByte(), 0xd2.toByte(), 0x11,
+                0xba.toByte(), 0x4b, 0x00, 0xa0.toByte(), 0xc9.toByte(), 0x3e, 0xc9.toByte(), 0x3b),
+            entrySector.copyOfRange(0, 16)
+        )
+    }
+
+    @Test fun oversizedInstallWimRequestsARealWimSplit() {
+        val oversized = files.map {
+            if (it.path == "SOURCES/INSTALL.WIM") it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L) else it
+        }
+        val result = WindowsUsbMediaPreparer.prepare(oversized, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue(result is WindowsUsbMediaPreparer.Result.RequiresWimSplit)
+        assertEquals(listOf("SOURCES/INSTALL.WIM"), (result as WindowsUsbMediaPreparer.Result.RequiresWimSplit).paths)
+    }
+
+    @Test fun oversizedEsdIsRejectedRatherThanByteSplit() {
+        val esd = files.filterNot { it.path == "SOURCES/INSTALL.WIM" } +
+            WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.ESD", WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L)
+        val result = WindowsUsbMediaPreparer.prepare(esd, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun rejectsLegacyBiosUntilBootCodeIsImplemented() {
+        val result = WindowsUsbMediaPreparer.prepare(
+            files, targetBytes, 512, safetyReserveBytes = 0L,
+            firmware = WindowsMediaPlanner.Firmware.LEGACY_BIOS
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun rejectsIncompleteWindowsSetupFileSet() {
+        val result = WindowsUsbMediaPreparer.prepare(
+            listOf(WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", 4096L)),
+            targetBytes, 512, safetyReserveBytes = 0L
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+}

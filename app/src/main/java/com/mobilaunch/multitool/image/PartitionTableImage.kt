@@ -65,7 +65,7 @@ object PartitionTableImage {
         val entries = ByteArray(entrySectors * sectorSize)
         val entry = ByteBuffer.wrap(entries).order(ByteOrder.LITTLE_ENDIAN)
         entry.position(0)
-        entry.put(BASIC_DATA_TYPE)
+        entry.put(EFI_SYSTEM_TYPE)
         entry.put(uuidBytes(partitionGuid))
         entry.putLong(p.startLba)
         entry.putLong(p.startLba + p.sectorCount - 1)
