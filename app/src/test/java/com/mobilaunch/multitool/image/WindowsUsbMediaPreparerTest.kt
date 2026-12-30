@@ -66,6 +66,39 @@ class WindowsUsbMediaPreparerTest {
         assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
     }
 
+    @Test fun crossChecksEveryOverlappingIsoAndUdfFileSizeCaseInsensitively() {
+        val result = WindowsUsbMediaPreparer.prepare(
+            files, targetBytes, 512, safetyReserveBytes = 0L,
+            udfFileSizes = mapOf("sources/boot.wim" to 2049L)
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+        assertTrue((result as WindowsUsbMediaPreparer.Result.Rejected).reason.contains("BOOT.WIM"))
+    }
+
+    @Test fun rejectsDuplicateCaseInsensitiveUdfPaths() {
+        val result = WindowsUsbMediaPreparer.prepare(
+            files, targetBytes, 512, safetyReserveBytes = 0L,
+            udfFileSizes = mapOf(
+                "SOURCES/BOOT.WIM" to 2048L,
+                "sources/boot.wim" to 2048L
+            )
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun acceptsMatchingUdfSizesWithDifferentPathCase() {
+        val result = WindowsUsbMediaPreparer.prepare(
+            files, targetBytes, 512, safetyReserveBytes = 0L,
+            udfFileSizes = mapOf(
+                "bootmgr" to 512L,
+                "efi/boot/bootx64.efi" to 1024L,
+                "sources/boot.wim" to 2048L,
+                "sources/install.wim" to 4096L
+            )
+        )
+        assertTrue("Unexpected result: $result", result is WindowsUsbMediaPreparer.Result.Ready)
+    }
+
     @Test fun refusesIso9660SizeCeilingWithoutUdf64BitMetadata() {
         val saturated = files.map {
             if (it.path == "SOURCES/INSTALL.WIM") it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) else it

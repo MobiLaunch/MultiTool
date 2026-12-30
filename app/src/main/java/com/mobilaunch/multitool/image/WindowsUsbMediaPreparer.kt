@@ -75,14 +75,29 @@ object WindowsUsbMediaPreparer {
             if (udfEsd != null && udfEsd > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
                 return Result.Rejected("UDF install.esd exceeds FAT32's per-file limit and requires verified ESD-to-WIM conversion.")
             }
-            if (udfWim != null && installWimFile != null && udfWim != installWimFile.sizeBytes) {
-                return Result.Rejected("ISO9660 and UDF install.wim sizes differ; UDF extent streaming is required before copying this source.")
-            }
-            if (udfEsd != null && installEsdFile != null && udfEsd != installEsdFile.sizeBytes) {
-                return Result.Rejected("ISO9660 and UDF install.esd sizes differ; UDF extent streaming is required before copying this source.")
-            }
             if (installWimFile?.sizeBytes == WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES && udfWim == null) {
                 return Result.Rejected("ISO9660 install.wim is at the 32-bit size ceiling and no verified UDF size is available; refusing to copy a potentially truncated payload.")
+            }
+            // UDF is an independent view of the same ISO filesystem. Compare every
+            // overlapping path, not just install.wim/esd, before trusting ISO extents.
+            val udfByPath = linkedMapOf<String, Long>()
+            for ((path, size) in udfFileSizes) {
+                val normalizedPath = path.replace('\\', '/').trim('/')
+                if (normalizedPath.isBlank() || size < 0L) {
+                    return Result.Rejected("UDF metadata contains an invalid path or negative file size.")
+                }
+                val key = normalizedPath.lowercase(java.util.Locale.ROOT)
+                val previous = udfByPath.putIfAbsent(key, size)
+                if (previous != null) {
+                    return Result.Rejected("UDF metadata contains a duplicate case-insensitive path: $normalizedPath.")
+                }
+            }
+            for (source in sourceFiles) {
+                val key = source.path.replace('\\', '/').trim('/').lowercase(java.util.Locale.ROOT)
+                val udfSize = udfByPath[key] ?: continue
+                if (udfSize != source.sizeBytes) {
+                    return Result.Rejected("ISO9660 and UDF file sizes differ for ${source.path}; refusing to copy an ambiguous source extent.")
+                }
             }
             val installWim = installWimFile?.sizeBytes
             val installEsd = installEsdFile?.sizeBytes
