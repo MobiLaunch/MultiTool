@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.mobilaunch.multitool.recovery.ChromeOsRecoveryCatalog
+import com.mobilaunch.multitool.recovery.ChromeOsRecoveryImage
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,6 +81,11 @@ class MainActivity : ComponentActivity() {
             var progress by remember { mutableStateOf(0f) }
             var isWriting by remember { mutableStateOf(false) }
             var confirmFlash by remember { mutableStateOf(false) }
+            var recoveryImages by remember { mutableStateOf<List<ChromeOsRecoveryImage>>(emptyList()) }
+            var recoverySearch by remember { mutableStateOf("") }
+            var recoveryStatus by remember { mutableStateOf("Official Google recovery images can be searched and downloaded here.") }
+            var catalogLoading by remember { mutableStateOf(false) }
+            var downloadingRecovery by remember { mutableStateOf(false) }
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
