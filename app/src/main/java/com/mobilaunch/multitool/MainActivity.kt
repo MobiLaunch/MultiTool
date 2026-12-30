@@ -45,6 +45,7 @@ import com.mobilaunch.multitool.recovery.BrunchBundleExporter
 import com.mobilaunch.multitool.recovery.BrunchRelease
 import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
+import com.mobilaunch.multitool.image.DiskImageInspector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -81,6 +82,8 @@ class MainActivity : ComponentActivity() {
             var imageUri by remember { mutableStateOf<Uri?>(null) }
             var imageName by remember { mutableStateOf("No image selected") }
             var imageSize by remember { mutableStateOf<Long?>(null) }
+            var imageInspection by remember { mutableStateOf<DiskImageInspector.Report?>(null) }
+            var inspectingImage by remember { mutableStateOf(false) }
             var devices by remember { mutableStateOf(usbManager.deviceList.values.toList()) }
             var selectedDeviceName by remember { mutableStateOf<String?>(null) }
             var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
@@ -109,6 +112,7 @@ class MainActivity : ComponentActivity() {
                         contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     } catch (_: SecurityException) { }
                     imageUri = uri
+                    imageInspection = null
                     imageName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "Selected image"
                     imageSize = querySize(uri)
                     status = if (imageSize != null && imageSize!! > 0) {
@@ -154,8 +158,42 @@ class MainActivity : ComponentActivity() {
                                 Text("1 · Select disk image", style = MaterialTheme.typography.titleLarge)
                                 Text(imageName, style = MaterialTheme.typography.bodyMedium)
                                 imageSize?.let { Text(formatBytes(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                OutlinedButton(enabled = !isWriting, onClick = { picker.launch(arrayOf("*/*")) }) {
-                                    Text("Choose image")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !isWriting && !inspectingImage, onClick = { picker.launch(arrayOf("*/*")) }) {
+                                        Text("Choose image")
+                                    }
+                                    OutlinedButton(enabled = imageUri != null && (imageSize ?: 0L) > 0L && !isWriting && !inspectingImage, onClick = {
+                                        val sourceUri = imageUri
+                                        val sourceSize = imageSize
+                                        if (sourceUri != null && sourceSize != null) {
+                                            inspectingImage = true
+                                            imageInspection = null
+                                            scope.launch(Dispatchers.IO) {
+                                                try {
+                                                    val stream = contentResolver.openInputStream(sourceUri) ?: error("Could not open image for inspection.")
+                                                    val report = stream.use { DiskImageInspector.inspect(it, sourceSize) }
+                                                    runOnUiThread { imageInspection = report; inspectingImage = false }
+                                                } catch (t: Throwable) {
+                                                    runOnUiThread {
+                                                        imageInspection = DiskImageInspector.Report("Unknown", false, "Inspection failed: " + (t.message ?: t.javaClass.simpleName), emptyList(), emptyList())
+                                                        inspectingImage = false
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }) { Text(if (inspectingImage) "Inspecting…" else "Inspect image") }
+                                }
+                                imageInspection?.let { report ->
+                                    Text(report.summary, style = MaterialTheme.typography.bodyMedium,
+                                        color = if (report.valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                    report.partitions.forEach { partition ->
+                                        Text("P" + partition.index + " · " + partition.type + " · " +
+                                            (partition.name.ifBlank { "Unnamed" }) + " · LBA " + partition.firstLba + "–" + partition.lastLba,
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    report.warnings.forEach { warning ->
+                                        Text("Warning: " + warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
@@ -201,6 +239,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     runOnUiThread {
                                                         imageUri = Uri.fromFile(file)
+                                                        imageInspection = null
                                                         imageName = file.name
                                                         imageSize = file.length()
                                                         status = "Verified Google recovery image · " + formatBytes(file.length())

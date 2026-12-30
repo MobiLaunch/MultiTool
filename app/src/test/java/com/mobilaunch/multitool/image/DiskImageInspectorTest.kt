@@ -1,0 +1,83 @@
+package com.mobilaunch.multitool.image
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+
+class DiskImageInspectorTest {
+    @Test fun validatesGptAndRecognizesChromeOsTypes() {
+        val image = makeGpt()
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertTrue(report.valid)
+        assertEquals("GPT", report.format)
+        assertEquals(2, report.partitions.size)
+        assertEquals("EFI System", report.partitions[0].type)
+        assertEquals("ChromeOS kernel", report.partitions[1].type)
+    }
+
+    @Test fun rejectsCorruptHeaderChecksum() {
+        val image = makeGpt()
+        image[512 + 20] = (image[512 + 20].toInt() xor 1).toByte()
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("CRC32"))
+    }
+
+    @Test fun detectsLegacyMbr() {
+        val image = ByteArray(4096)
+        image[510] = 0x55
+        image[511] = 0xaa.toByte()
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertTrue(report.valid)
+        assertEquals("MBR", report.format)
+        assertTrue(report.warnings.isNotEmpty())
+    }
+
+    private fun makeGpt(): ByteArray {
+        val image = ByteArray(100 * 512)
+        image[510] = 0x55
+        image[511] = 0xaa.toByte()
+        image[450] = 0xee.toByte()
+        val entries = ByteArray(128 * 4)
+        putGuid(entries, 0, "c12a7328-f81f-11d2-ba4b-00a0c93ec93b")
+        putBounds(entries, 0, 40, 80)
+        putGuid(entries, 128, "fe3a2a5d-4f32-41a7-b725-accc3285a309")
+        putBounds(entries, 128, 81, 90)
+        System.arraycopy(entries, 0, image, 1024, entries.size)
+        val h = ByteBuffer.wrap(image, 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        h.put("EFI PART".toByteArray(Charsets.US_ASCII))
+        h.putInt(8, 0x00010000)
+        h.putInt(12, 92)
+        h.putLong(24, 1)
+        h.putLong(32, 99)
+        h.putLong(40, 34)
+        h.putLong(48, 98)
+        h.putLong(72, 2)
+        h.putInt(80, 4)
+        h.putInt(84, 128)
+        h.putInt(88, CRC32().apply { update(entries) }.value.toInt())
+        val header = image.copyOfRange(512, 604)
+        h.putInt(16, CRC32().apply { update(header) }.value.toInt())
+        return image
+    }
+
+    private fun putGuid(target: ByteArray, offset: Int, guid: String) {
+        val parts = guid.split("-")
+        val b = ByteBuffer.wrap(target, offset, 16).slice().order(ByteOrder.LITTLE_ENDIAN)
+        b.putInt(parts[0].toLong(16).toInt())
+        b.putShort(parts[1].toInt(16).toShort())
+        b.putShort(parts[2].toInt(16).toShort())
+        val tail = parts[3] + parts[4]
+        for (i in 0 until 8) target[offset + 8 + i] = tail.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+    }
+
+    private fun putBounds(target: ByteArray, offset: Int, first: Long, last: Long) {
+        ByteBuffer.wrap(target, offset, 128).slice().order(ByteOrder.LITTLE_ENDIAN).apply {
+            putLong(32, first)
+            putLong(40, last)
+        }
+    }
+}
