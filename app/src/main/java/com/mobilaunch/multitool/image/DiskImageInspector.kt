@@ -44,9 +44,18 @@ object DiskImageInspector {
         if (h.getLong(24) != 1L || backupLba < 1L || firstUsable < 2L || lastUsable < firstUsable) return invalid("GPT LBA bounds are invalid.")
         if (count !in 1..4096 || entrySize !in 128..4096 || entrySize % 8 != 0) return invalid("GPT partition-entry dimensions are invalid.")
         if (entriesLba < 2L) return invalid("GPT entry array overlaps the primary header.")
-        val length = count.toLong() * entrySize
+        val length = count.toLong() * entrySize.toLong()
+        if (length <= 0L || length > MAX_BYTES || entriesLba > Long.MAX_VALUE / SECTOR) {
+            return invalid("GPT partition-entry array dimensions or LBA overflow.")
+        }
         val start = entriesLba * SECTOR
-        if (length > MAX_BYTES || start < 0 || start + length > bytes.size) return invalid("GPT partition-entry array exceeds the inspected image prefix.")
+        if (start > bytes.size.toLong() || length > bytes.size.toLong() - start) {
+            return invalid("GPT partition-entry array exceeds the inspected image prefix.")
+        }
+        val entrySectors = (length + SECTOR - 1L) / SECTOR
+        if (entriesLba > firstUsable || entrySectors > firstUsable - entriesLba) {
+            return invalid("GPT partition-entry array overlaps the usable partition range.")
+        }
         val entries = bytes.copyOfRange(start.toInt(), (start + length).toInt())
         if (crc(entries) != expectedEntriesCrc) return invalid("GPT partition-entry array CRC32 does not match.")
         val partitions = mutableListOf<Partition>()
@@ -99,8 +108,13 @@ object DiskImageInspector {
         val entryLength = entryCount.toLong() * entrySize.toLong()
         if (primaryBackupLba != lastLba) return invalid("Primary GPT backup-header pointer does not reference the final image sector.")
         if (entryLength <= 0L || entryLength > MAX_BYTES || primaryEntriesLba < 2L) return invalid("Primary GPT entry array dimensions or location are invalid.")
+        if (primaryEntriesLba > Long.MAX_VALUE / SECTOR) return invalid("Primary GPT entry-array LBA overflows the image offset.")
         val primaryEntriesOffset = primaryEntriesLba * SECTOR
-        if (primaryEntriesOffset < 0L || primaryEntriesOffset + entryLength > imageSize) return invalid("Primary GPT entry array is outside the image.")
+        if (primaryEntriesOffset > imageSize || entryLength > imageSize - primaryEntriesOffset) return invalid("Primary GPT entry array is outside the image.")
+        val entrySectors = (entryLength + SECTOR - 1L) / SECTOR
+        if (primaryEntriesLba > firstUsable || entrySectors > firstUsable - primaryEntriesLba) {
+            return invalid("Primary GPT entry array overlaps the usable partition range.")
+        }
         val primaryEntries = readAt(channel, primaryEntriesOffset, entryLength.toInt())
             ?: return invalid("Could not read the primary GPT entry array.")
         val backupHeaderOffset = lastLba * SECTOR
@@ -119,9 +133,12 @@ object DiskImageInspector {
         if (!primaryHeader.copyOfRange(56, 72).contentEquals(backupHeader.copyOfRange(56, 72))) return invalid("Primary and backup GPT disk GUIDs differ.")
         if (b.getInt(80) != entryCount || b.getInt(84) != entrySize) return invalid("Primary and backup GPT entry dimensions differ.")
         val backupEntriesLba = b.getLong(72)
+        if (backupEntriesLba <= lastUsable || backupEntriesLba > Long.MAX_VALUE / SECTOR ||
+            entrySectors > lastLba - backupEntriesLba) {
+            return invalid("Backup GPT entry array is outside its reserved location.")
+        }
         val backupEntriesOffset = backupEntriesLba * SECTOR
-        if (backupEntriesLba <= 1L || backupEntriesOffset < 0L ||
-            backupEntriesOffset + entryLength > backupHeaderOffset || backupEntriesOffset < lastUsable * SECTOR) {
+        if (backupEntriesOffset > backupHeaderOffset || entryLength > backupHeaderOffset - backupEntriesOffset) {
             return invalid("Backup GPT entry array is outside its reserved location.")
         }
         val backupEntries = readAt(channel, backupEntriesOffset, entryLength.toInt())
