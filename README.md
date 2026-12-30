@@ -10,6 +10,7 @@ Android-native bootable media and recovery toolkit.
 - Read-back verification with source/device SHA-256 comparison.
 - Official Google ChromeOS and ChromeOS Flex recovery catalog search by model, manufacturer, board, and version.
 - Recovery ZIP download, extraction, catalog-size validation, and SHA-1 verification before the image is selected for flashing.
+- Official Brunch latest-release discovery, CPU-generation-to-recovery-board guidance, and SHA-256-verified framework archive download.
 - GitHub Actions unit-test and debug APK build.
 
 ## Build
@@ -32,3 +33,14 @@ The catalog is fetched at runtime; no recovery images are bundled in the app. Do
 Flashing permanently overwrites the selected USB device. Confirm the target carefully. Keep the phone powered and the USB drive connected throughout writing and verification. A failed or interrupted flash can leave the drive incomplete.
 
 Android USB host support and individual USB bridge compatibility vary. CI validates compilation and unit tests; physical OTG testing is still required. ChromeOS recovery images are device-specific. Use the exact model/board recovery image and follow Google's recovery instructions.
+
+
+## Brunch preparation
+
+MultiTool retrieves the latest Brunch release metadata from the official sebanc/brunch GitHub repository, selects the framework archive, and verifies its published GitHub SHA-256 digest after download. The archive is large; the app checks available cache storage before downloading.
+
+The built-in board suggestions follow Brunch's published guidance: Intel 10th generation -> jinlon; Intel 11th-13th generation -> voxel; Intel 14th generation/Core Ultra -> kanix; AMD Ryzen -> gumboz. Confirm compatibility against the upstream project before proceeding.
+
+**This is preparation only.** Brunch's installer creates a partitioned ChromeOS disk image using Linux tools and root privileges. Android does not currently run that installer in MultiTool, so downloading the framework does not produce a bootable Brunch image and does not flash a USB. Brunch targets compatible x86-64 UEFI computers; ARM devices and virtual machines are unsupported by upstream guidance.
+
+Upstream: https://github.com/sebanc/brunch

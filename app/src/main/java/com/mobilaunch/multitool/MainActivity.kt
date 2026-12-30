@@ -39,6 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryCatalog
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryImage
+import com.mobilaunch.multitool.recovery.BrunchFramework
+import com.mobilaunch.multitool.recovery.BrunchRelease
+import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,6 +90,11 @@ class MainActivity : ComponentActivity() {
             var recoveryStatus by remember { mutableStateOf("Official Google recovery images can be searched and downloaded here.") }
             var catalogLoading by remember { mutableStateOf(false) }
             var downloadingRecovery by remember { mutableStateOf(false) }
+            var selectedBrunchProfile by remember { mutableStateOf(BrunchHardwareProfile.all.first()) }
+            var brunchRelease by remember { mutableStateOf<BrunchRelease?>(null) }
+            var brunchStatus by remember { mutableStateOf("Select your PC processor family to find the matching Brunch recovery board.") }
+            var brunchLoading by remember { mutableStateOf(false) }
+            var downloadingBrunch by remember { mutableStateOf(false) }
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -179,6 +187,65 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 if (recoveryImages.isNotEmpty() && filteredImages.isEmpty()) Text("No matching recovery images. Try a board codename or shorter model name.")
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Brunch framework", style = MaterialTheme.typography.titleLarge)
+                                Text("Prepare the official Brunch framework and identify the recovery board that matches your PC. This downloads the framework archive only; image assembly is a separate Linux-based step.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Processor compatibility", style = MaterialTheme.typography.titleSmall)
+                                BrunchHardwareProfile.all.forEach { profile ->
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !brunchLoading && !downloadingBrunch,
+                                        onClick = {
+                                            selectedBrunchProfile = profile
+                                            recoverySearch = profile.recoveryBoard
+                                            flexCatalog = false
+                                            recoveryStatus = "Search the Chromebook recovery catalog for board " + profile.recoveryBoard + "."
+                                        }
+                                    ) { Text((if (selectedBrunchProfile == profile) "✓ " else "") + profile.label + " · " + profile.recoveryBoard) }
+                                }
+                                Text(selectedBrunchProfile.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(enabled = !brunchLoading && !downloadingBrunch, onClick = {
+                                    brunchLoading = true
+                                    brunchStatus = "Checking the official Brunch GitHub release…"
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            val latest = BrunchFramework.fetchLatest()
+                                            runOnUiThread {
+                                                brunchRelease = latest
+                                                brunchStatus = latest.tag + " · " + formatBytes(latest.size) + " · SHA-256 available"
+                                                brunchLoading = false
+                                            }
+                                        } catch (t: Throwable) {
+                                            runOnUiThread { brunchStatus = "Release lookup failed: " + (t.message ?: "network error"); brunchLoading = false }
+                                        }
+                                    }
+                                }) { Text(if (brunchLoading) "Checking…" else if (brunchRelease == null) "Check latest Brunch release" else "Refresh Brunch release") }
+                                brunchRelease?.let { release ->
+                                    Text(release.assetName, style = MaterialTheme.typography.bodyMedium)
+                                    Text("Official release · " + formatBytes(release.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(enabled = !downloadingBrunch && !brunchLoading, onClick = {
+                                        downloadingBrunch = true
+                                        brunchStatus = "Downloading and SHA-256 verifying Brunch…"
+                                        scope.launch(Dispatchers.IO) {
+                                            try {
+                                                val archive = BrunchFramework.downloadAndVerify(release, cacheDir) { done, total ->
+                                                    runOnUiThread { brunchStatus = "Downloading Brunch · " + formatBytes(done) + if (total > 0) " of " + formatBytes(total) else "" }
+                                                }
+                                                runOnUiThread {
+                                                    brunchStatus = "Framework verified · " + archive.name + " · " + formatBytes(archive.length()) + ". Recovery image still required."
+                                                    downloadingBrunch = false
+                                                }
+                                            } catch (t: Throwable) {
+                                                runOnUiThread { brunchStatus = "Brunch download failed: " + (t.message ?: t.javaClass.simpleName); downloadingBrunch = false }
+                                            }
+                                        }
+                                    }) { Text(if (downloadingBrunch) "Downloading…" else "Download & verify framework") }
+                                }
+                                Text(brunchStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Brunch requires a compatible x86-64 UEFI PC and a Linux environment for its installer. It is not compatible with ARM Android devices or virtual machines. Preparing the framework does not create a bootable image or write a USB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
                         Card(Modifier.fillMaxWidth()) {
