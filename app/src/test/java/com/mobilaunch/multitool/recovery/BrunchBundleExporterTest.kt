@@ -10,7 +10,7 @@ import java.util.zip.ZipInputStream
 class BrunchBundleExporterTest {
     @Test fun exportsFrameworkZipWithSha256Manifest() {
         val root = createTempDir(prefix = "brunch-export-")
-        try { val names = listOf("chromeos-install.sh", "efi_legacy.img", "efi_secure.img", "rootc.img"); names.forEachIndexed { index, name -> File(root, name).writeBytes(ByteArray(index + 3) { (index + 1).toByte() }) }; val output = ByteArrayOutputStream(); val result = BrunchBundleExporter.writeZip(root, output); assertEquals(4, result.fileCount); val entries = readZip(output.toByteArray()); assertEquals((names + "SHA256SUMS").toSet(), entries.keys); names.forEach { name -> assertArrayEquals(File(root, name).readBytes(), entries.getValue(name)) }; assertTrue(entries.getValue("SHA256SUMS").toString(Charsets.UTF_8).contains("rootc.img")) } finally { root.deleteRecursively() }
+        try { val names = listOf("chromeos-install.sh", "efi_legacy.img", "efi_secure.img", "rootc.img"); names.forEachIndexed { index, name -> File(root, name).writeBytes(ByteArray(index + 3) { (index + 1).toByte() }) }; val output = ByteArrayOutputStream(); val result = BrunchBundleExporter.writeZip(root, output); assertEquals(5, result.fileCount); val entries = readZip(output.toByteArray()); assertEquals((names + "SHA256SUMS").toSet(), entries.keys); names.forEach { name -> assertArrayEquals(File(root, name).readBytes(), entries.getValue(name)) }; assertTrue(entries.getValue("SHA256SUMS").toString(Charsets.UTF_8).contains("rootc.img")) } finally { root.deleteRecursively() }
     }
     @Test fun exportsLinuxBuildKitWithRecoveryAndSafeImageBuilder() {
         val root = createTempDir(prefix = "brunch-build-kit-")

@@ -6,6 +6,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipEntry
+import java.util.zip.Deflater
 import java.util.zip.ZipOutputStream
 
 data class BrunchBundleExportResult(val fileCount: Int, val totalBytes: Long)
@@ -15,7 +16,7 @@ object BrunchBundleExporter {
     private val maximumSizes = mapOf("chromeos-install.sh" to 4L * 1024 * 1024, "efi_legacy.img" to 128L * 1024 * 1024, "efi_secure.img" to 128L * 1024 * 1024, "rootc.img" to 1536L * 1024 * 1024)
     private const val MAX_RECOVERY_BYTES = 12L * 1024 * 1024 * 1024
     fun writeZip(directory: File, output: OutputStream): BrunchBundleExportResult = writeArchive(directory, null, output, null)
-    fun writeLinuxBuildKit(directory: File, recovery: InputStream, output: OutputStream, recoveryLabel: String): BrunchBundleExportResult { require(recoveryLabel.isNotBlank()) { "Recovery image name is missing." }; return writeArchive(directory, recovery, output, recoveryLabel) }
+    fun writeLinuxBuildKit(directory: File, recovery: InputStream, output: OutputStream, recoveryLabel: String): BrunchBundleExportResult { require(recoveryLabel.isNotBlank()) { "Recovery image name is missing." }; require(recoveryLabel.substringBefore("?").endsWith(".bin", ignoreCase = true)) { "Select an extracted ChromeOS recovery .bin image, not a ZIP or another disk image." }; return writeArchive(directory, recovery, output, recoveryLabel) }
     private fun writeArchive(directory: File, recovery: InputStream?, output: OutputStream, recoveryLabel: String?): BrunchBundleExportResult {
         require(directory.isDirectory) { "Prepared Brunch folder is missing." }
         val root = directory.canonicalFile
@@ -30,6 +31,7 @@ object BrunchBundleExporter {
         val checksums = files.map { (name, file) -> sha256(file) + "  " + name }.toMutableList()
         var recoveryBytes = 0L
         ZipOutputStream(output).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
             files.forEach { (name, file) -> zip.putNextEntry(ZipEntry(name)); file.inputStream().buffered().use { input -> copyBounded(input, zip, maximumSizes.getValue(name)) }; zip.closeEntry() }
             if (recovery != null) {
                 zip.putNextEntry(ZipEntry("chromeos-recovery.bin"))
