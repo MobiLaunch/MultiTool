@@ -1,0 +1,175 @@
+package com.mobilaunch.multitool.image
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+
+/**
+ * Read-only Windows installation ISO probe. It validates the ISO9660 primary
+ * volume descriptor and El Torito boot catalog, then walks bounded directory
+ * metadata to identify Windows setup payloads without extracting them.
+ */
+object WindowsIsoInspector {
+    private const val SECTOR = 2048
+    private const val MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
+    private const val MAX_DIRECTORY_RECORDS = 8192
+    private const val MAX_DIRECTORY_DEPTH = 8
+
+    fun inspect(channel: FileChannel, imageSize: Long): DiskImageInspector.Report {
+        if (imageSize < 17L * SECTOR) return generic("ISO image is too small to contain volume descriptors.")
+        var primary: ByteArray? = null
+        var bootRecord: ByteArray? = null
+        var terminated = false
+        for (sector in 16L..64L) {
+            val descriptor = readAt(channel, sector * SECTOR, SECTOR) ?: break
+            if (String(descriptor, 1, 5, Charsets.US_ASCII) != "CD001" ||
+                (descriptor[6].toInt() and 255) != 1) break
+            when (descriptor[0].toInt() and 255) {
+                1 -> if (primary == null) primary = descriptor
+                0 -> if (String(descriptor, 7, 23, Charsets.US_ASCII).trim() == "EL TORITO SPECIFICATION") bootRecord = descriptor
+                255 -> { terminated = true; break }
+            }
+        }
+        val pvd = primary ?: return generic("ISO9660 primary volume descriptor is missing.")
+        val volume = String(pvd, 40, 32, Charsets.US_ASCII).trim().trimEnd('\u0000')
+        val warnings = mutableListOf<String>()
+        if (!terminated) warnings += "ISO volume descriptor terminator was not found in the inspected descriptor range."
+        val catalogLba = bootRecord?.let { u32le(it, 71) }
+        if (catalogLba == null) {
+            return DiskImageInspector.Report(
+                "ISO9660", true, "ISO9660 image detected · volume '$volume' · no El Torito boot catalog.",
+                emptyList(), warnings + "No El Torito boot catalog was found; this probe cannot confirm optical/legacy boot support."
+            )
+        }
+        if (catalogLba > Long.MAX_VALUE / SECTOR || catalogLba * SECTOR > imageSize - SECTOR) {
+            return generic("El Torito boot catalog points outside the ISO image.")
+        }
+        val catalog = readAt(channel, catalogLba * SECTOR, SECTOR)
+            ?: return generic("El Torito boot catalog could not be read.")
+        val validation = catalog.copyOfRange(0, 32)
+        val headerId = validation[0].toInt() and 255
+        val platform = validation[1].toInt() and 255
+        val keyValid = (validation[30].toInt() and 255) == 0x55 && (validation[31].toInt() and 255) == 0xaa
+        var checksum = 0
+        for (i in 0 until 16) checksum = (checksum + (u16le(validation, i * 2))) and 0xffff
+        if (headerId != 1 || !keyValid || checksum != 0) {
+            return generic("El Torito boot catalog validation entry is invalid.")
+        }
+        val bootIndicator = catalog[32].toInt() and 255
+        val bootable = bootIndicator == 0x88
+        val platformName = when (platform) {
+            0 -> "x86 BIOS"
+            1 -> "PowerPC"
+            2 -> "Mac"
+            0xef -> "EFI"
+            else -> "platform 0x" + platform.toString(16)
+        }
+        if (!bootable) warnings += "El Torito default entry is not marked bootable."
+        val files = if (bootable) walkFiles(channel, pvd, imageSize) else emptyMap()
+        val installWim = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
+        val installEsd = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
+        val bootWim = files.keys.any { it.equals("SOURCES/BOOT.WIM", true) }
+        val bootMgr = files.keys.any { it.equals("BOOTMGR", true) }
+        val efiBoot = files.keys.any { it.equals("EFI/BOOT/BOOTX64.EFI", true) ||
+            it.equals("EFI/BOOT/BOOTAA64.EFI", true) }
+        val windowsSetup = bootWim && (installWim != null || installEsd != null) && (bootMgr || efiBoot)
+        val payload = installWim ?: installEsd
+        if (windowsSetup) {
+            if (installWim == 0xffffffffL) {
+                warnings += "install.wim reaches ISO9660's 32-bit file-size ceiling. Its exact size cannot be established from ISO9660 metadata; UDF inspection is needed to determine whether FAT32 splitting is required."
+            }
+            if (!efiBoot) warnings += "A standard x64/ARM64 EFI boot file was not found in the inspected ISO directory tree."
+            if (!bootMgr) warnings += "BOOTMGR was not found in the inspected ISO directory tree."
+            val sizeText = payload?.let { " · install payload " + formatBytes(it) } ?: ""
+            return DiskImageInspector.Report(
+                "Windows ISO", true,
+                "Windows installation media detected · El Torito $platformName · volume '$volume'$sizeText.",
+                emptyList(), warnings
+            )
+        }
+        return DiskImageInspector.Report(
+            "ISO9660", bootable,
+            if (bootable) "Boot catalog validated · El Torito $platformName · volume '$volume'." else "ISO9660 image detected, but its default El Torito entry is not bootable.",
+            emptyList(), warnings + if (!windowsSetup) listOf("Windows setup files were not conclusively identified; this may be a non-Windows or customized ISO.") else emptyList()
+        )
+    }
+
+    private fun walkFiles(channel: FileChannel, pvd: ByteArray, imageSize: Long): Map<String, Long> {
+        val rootRecord = pvd.copyOfRange(156, 190)
+        if ((rootRecord[0].toInt() and 255) < 34) return emptyMap()
+        val rootExtent = u32le(rootRecord, 2)
+        val rootSize = u32le(rootRecord, 10)
+        val queue = ArrayDeque<Triple<String, Long, Int>>()
+        queue.add(Triple("", rootExtent, rootSize.coerceAtMost(MAX_DIRECTORY_BYTES.toLong()).toInt()))
+        val files = linkedMapOf<String, Long>()
+        var recordsSeen = 0
+        while (queue.isNotEmpty() && recordsSeen < MAX_DIRECTORY_RECORDS) {
+            val (parent, extent, size) = queue.removeFirst()
+            if (extent > Long.MAX_VALUE / SECTOR) continue
+            val offset = extent * SECTOR
+            if (offset > imageSize || size.toLong() > imageSize - offset) continue
+            val bytes = readAt(channel, offset, size) ?: continue
+            var pos = 0
+            while (pos < bytes.size && recordsSeen < MAX_DIRECTORY_RECORDS) {
+                val length = bytes[pos].toInt() and 255
+                if (length == 0) {
+                    pos = ((pos / SECTOR) + 1) * SECTOR
+                    continue
+                }
+                if (length < 34 || pos > bytes.size - length) break
+                recordsSeen++
+                val record = bytes.copyOfRange(pos, pos + length)
+                val nameLength = record[32].toInt() and 255
+                if (33 + nameLength <= record.size && nameLength > 0) {
+                    val rawName = String(record, 33, nameLength, Charsets.US_ASCII)
+                    if (rawName != "\u0000" && rawName != "\u0001") {
+                        val name = rawName.substringBefore(';').trimEnd('.').uppercase()
+                        val path = if (parent.isEmpty()) name else "$parent/$name"
+                        val childExtent = u32le(record, 2)
+                        val childSize = u32le(record, 10)
+                        val flags = record[25].toInt() and 255
+                        val isDirectory = (flags and 0x02) != 0
+                        if (isDirectory && path.count { it == '/' } < MAX_DIRECTORY_DEPTH) {
+                            queue.add(Triple(path, childExtent, childSize.coerceAtMost(MAX_DIRECTORY_BYTES.toLong()).toInt()))
+                        } else if (!isDirectory) {
+                            files[path] = childSize
+                        }
+                    }
+                }
+                pos += length
+            }
+        }
+        return files
+    }
+
+    private fun readAt(channel: FileChannel, offset: Long, length: Int): ByteArray? {
+        if (offset < 0L || length < 0) return null
+        val buffer = ByteBuffer.allocate(length)
+        var position = offset
+        while (buffer.hasRemaining()) {
+            val count = channel.read(buffer, position)
+            if (count <= 0) return null
+            position += count
+        }
+        return buffer.array()
+    }
+
+    private fun u16le(bytes: ByteArray, offset: Int): Int =
+        ByteBuffer.wrap(bytes, offset, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xffff
+
+    private fun u32le(bytes: ByteArray, offset: Int): Long =
+        ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+
+    private fun generic(message: String) = DiskImageInspector.Report(
+        "ISO9660", false, message, emptyList(), listOf(message)
+    )
+
+    private fun formatBytes(value: Long): String {
+        if (value < 1024L) return "$value B"
+        var amount = value.toDouble()
+        val units = arrayOf("KB", "MB", "GB", "TB")
+        var unit = -1
+        do { amount /= 1024.0; unit++ } while (amount >= 1024.0 && unit < units.lastIndex)
+        return String.format(java.util.Locale.US, "%.1f %s", amount, units[unit])
+    }
+}

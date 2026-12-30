@@ -1,0 +1,155 @@
+package com.mobilaunch.multitool.image
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.util.zip.CRC32
+
+class WindowsIsoInspectorTest {
+    @Test fun identifiesWindowsSetupFilesAndElToritoBootCatalog() {
+        val image = makeWindowsIso(1024L * 1024L)
+        val file = Files.createTempFile("multitool-windows-iso", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                assertEquals("Windows ISO", report.format)
+                assertTrue(report.valid)
+                assertTrue(report.summary.contains("Windows installation media"))
+                assertTrue(report.summary.contains("EFI"))
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun flagsIso9660FileSizeCeilingAsNeedingUdfInspection() {
+        val image = makeWindowsIso(0xffffffffL)
+        val file = Files.createTempFile("multitool-large-wim", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                assertTrue(report.warnings.any { it.contains("32-bit file-size ceiling") })
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun rejectsCorruptElToritoCatalogChecksum() {
+        val image = makeWindowsIso(1024L)
+        image[20 * 2048 + 10] = (image[20 * 2048 + 10].toInt() xor 1).toByte()
+        val file = Files.createTempFile("multitool-bad-catalog", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                assertFalse(report.valid)
+                assertTrue(report.summary.contains("catalog validation entry is invalid"))
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    private fun makeWindowsIso(installWimSize: Long): ByteArray {
+        // The logical ISO is deliberately sparse on disk; the test payload is metadata-only.
+        val bytes = ByteArray(40 * 2048)
+        fun descriptor(sector: Int, type: Int): ByteArray {
+            val d = ByteArray(2048)
+            d[0] = type.toByte()
+            System.arraycopy("CD001".toByteArray(), 0, d, 1, 5)
+            d[6] = 1
+            return d
+        }
+        val pvd = descriptor(16, 1)
+        System.arraycopy("MULTITOOL_WIN".toByteArray(), 0, pvd, 40, 13)
+        // Root directory record: extent LBA 21, length 2048.
+        pvd[156] = 34
+        ByteBuffer.wrap(pvd).order(ByteOrder.LITTLE_ENDIAN).putInt(158, 21).putInt(166, 2048)
+        System.arraycopy(pvd, 0, bytes, 16 * 2048, 2048)
+        val boot = descriptor(17, 0)
+        System.arraycopy("EL TORITO SPECIFICATION".toByteArray(), 0, boot, 7, 23)
+        ByteBuffer.wrap(boot).order(ByteOrder.LITTLE_ENDIAN).putInt(71, 20)
+        System.arraycopy(boot, 0, bytes, 17 * 2048, 2048)
+        System.arraycopy(descriptor(18, 255), 0, bytes, 18 * 2048, 2048)
+        val catalog = ByteArray(2048)
+        catalog[0] = 1
+        catalog[1] = 0
+        catalog[30] = 0x55
+        catalog[31] = 0xaa.toByte()
+        val sum = (0 until 16).filter { it != 14 }.sumOf { i -> (catalog[i * 2].toInt() and 255) + ((catalog[i * 2 + 1].toInt() and 255) shl 8) }
+        ByteBuffer.wrap(catalog).order(ByteOrder.LITTLE_ENDIAN).putShort(28, (-sum).toShort())
+        catalog[32] = 0x88.toByte()
+        System.arraycopy(catalog, 0, bytes, 20 * 2048, 2048)
+
+        // Root directory with SOURCES and BOOTMGR entries.
+        val root = ByteArray(2048)
+        var pos = 0
+        fun record(name: ByteArray, extent: Int, size: Long, directory: Boolean) {
+            val length = 33 + name.size + if (name.size % 2 == 0) 1 else 0
+            val r = ByteArray(length)
+            r[0] = length.toByte()
+            ByteBuffer.wrap(r).order(ByteOrder.LITTLE_ENDIAN).putInt(2, extent).putInt(10, size.toInt())
+            r[25] = if (directory) 2 else 0
+            r[32] = name.size.toByte()
+            System.arraycopy(name, 0, r, 33, name.size)
+            System.arraycopy(r, 0, root, pos, r.size)
+            pos += r.size
+        }
+        record(byteArrayOf(0), 21, 2048, true)
+        record(byteArrayOf(1), 21, 2048, true)
+        record("SOURCES".toByteArray(), 22, 2048, true)
+        record("BOOTMGR;1".toByteArray(), 23, 1024, false)
+        System.arraycopy(root, 0, bytes, 21 * 2048, 2048)
+        val sources = ByteArray(2048)
+        pos = 0
+        fun sourceRecord(name: String, extent: Int, size: Long) {
+            val n = name.toByteArray()
+            val length = 33 + n.size + if (n.size % 2 == 0) 1 else 0
+            val r = ByteArray(length)
+            r[0] = length.toByte()
+            ByteBuffer.wrap(r).order(ByteOrder.LITTLE_ENDIAN).putInt(2, extent).putInt(10, size.toInt())
+            r[32] = n.size.toByte()
+            System.arraycopy(n, 0, r, 33, n.size)
+            System.arraycopy(r, 0, sources, pos, r.size)
+            pos += r.size
+        }
+        // Add dot entries and setup payload records.
+        sourceRecord("\u0000", 22, 2048)
+        sourceRecord("\u0001", 22, 2048)
+        sourceRecord("BOOT.WIM;1", 24, 512L * 1024L)
+        sourceRecord("INSTALL.WIM;1", 25, installWimSize)
+        System.arraycopy(sources, 0, bytes, 22 * 2048, 2048)
+        // EFI boot directory hierarchy.
+        val efi = ByteArray(2048)
+        val efiName = "EFI".toByteArray()
+        val bootName = "BOOT".toByteArray()
+        // Put EFI/BOOT/BOOTX64.EFI in flat path records to exercise directory walk.
+        val efiRoot = ByteArray(2048)
+        val efiRec = ByteArray(33 + efiName.size + 1)
+        efiRec[0] = efiRec.size.toByte()
+        ByteBuffer.wrap(efiRec).order(ByteOrder.LITTLE_ENDIAN).putInt(2, 26).putInt(10, 2048)
+        efiRec[25] = 2; efiRec[32] = efiName.size.toByte()
+        System.arraycopy(efiName, 0, efiRec, 33, efiName.size)
+        System.arraycopy(efiRec, 0, efiRoot, 0, efiRec.size)
+        System.arraycopy(efiRoot, 0, bytes, 23 * 2048, 2048)
+        val efiBootDir = ByteArray(2048)
+        val bootRec = ByteArray(33 + bootName.size + 1)
+        bootRec[0] = bootRec.size.toByte()
+        ByteBuffer.wrap(bootRec).order(ByteOrder.LITTLE_ENDIAN).putInt(2, 27).putInt(10, 2048)
+        bootRec[25] = 2; bootRec[32] = bootName.size.toByte()
+        System.arraycopy(bootName, 0, bootRec, 33, bootName.size)
+        System.arraycopy(bootRec, 0, efiBootDir, 0, bootRec.size)
+        System.arraycopy(efiBootDir, 0, bytes, 26 * 2048, 2048)
+        val bootFile = ByteArray(2048)
+        val efiFileName = "BOOTX64.EFI;1".toByteArray()
+        val efiFileRec = ByteArray(33 + efiFileName.size)
+        efiFileRec[0] = efiFileRec.size.toByte()
+        ByteBuffer.wrap(efiFileRec).order(ByteOrder.LITTLE_ENDIAN).putInt(2, 28).putInt(10, 512)
+        efiFileRec[32] = efiFileName.size.toByte()
+        System.arraycopy(efiFileName, 0, efiFileRec, 33, efiFileName.size)
+        System.arraycopy(efiFileRec, 0, bootFile, 0, efiFileRec.size)
+        System.arraycopy(bootFile, 0, bytes, 27 * 2048, 2048)
+        return bytes
+    }
+}

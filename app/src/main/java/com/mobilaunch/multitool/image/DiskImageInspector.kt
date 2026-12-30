@@ -91,6 +91,7 @@ object DiskImageInspector {
         val prefix = readAt(channel, 0L, prefixLength)
             ?: throw IllegalArgumentException("Could not read the image prefix.")
         val primary = inspect(prefix.inputStream(), imageSize)
+        if (primary.format == "ISO9660") return WindowsIsoInspector.inspect(channel, imageSize)
         if (primary.format != "GPT" || !primary.valid) return primary
         val sectors = imageSize / SECTOR
         if (imageSize % SECTOR != 0L || sectors < 3L) return invalid("GPT image size is not sector-aligned.")
