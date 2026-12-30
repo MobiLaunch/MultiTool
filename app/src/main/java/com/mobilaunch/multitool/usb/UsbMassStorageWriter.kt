@@ -1,5 +1,7 @@
 package com.mobilaunch.multitool.usb
 
+import com.mobilaunch.multitool.image.PartitionTableImage
+
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
