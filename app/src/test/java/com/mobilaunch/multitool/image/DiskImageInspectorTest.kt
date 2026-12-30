@@ -58,9 +58,15 @@ class DiskImageInspectorTest {
         h.putLong(72, 2)
         h.putInt(80, 4)
         h.putInt(84, 128)
-        h.putInt(88, CRC32().apply { update(entries) }.value.toInt())
+        h.putInt(88, CRC32().apply { update(entries, 0, entries.size) }.value.toInt())
+        // Compute the header checksum over exactly HeaderSize bytes with its CRC field zeroed.
         val header = image.copyOfRange(512, 604)
-        h.putInt(16, CRC32().apply { update(header) }.value.toInt())
+        header[16] = 0
+        header[17] = 0
+        header[18] = 0
+        header[19] = 0
+        val headerCrc = CRC32().apply { update(header, 0, header.size) }.value.toInt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(512 + 16, headerCrc)
         return image
     }
 
