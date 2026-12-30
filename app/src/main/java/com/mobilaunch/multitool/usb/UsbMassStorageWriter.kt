@@ -9,6 +9,7 @@ import java.io.Closeable
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 
 /** USB Mass Storage Bulk-Only Transport writer. Streams bounded chunks, not whole images. */
@@ -28,17 +29,26 @@ class UsbMassStorageWriter(
         val bytes: Long get() = Math.multiplyExact(blocks, blockSize.toLong())
     }
     data class WriteResult(val bytesWritten: Long, val deviceCapacityBytes: Long)
+    data class VerificationResult(val sourceSha256: String, val deviceSha256: String, val matches: Boolean)
 
     init {
-        val endpoints = findMassStorageInterface(device) ?: error("No USB Mass Storage BOT interface found.")
+        val endpoints = findMassStorageInterface(device)
+        if (endpoints == null) {
+            connection.close()
+            error("No USB Mass Storage BOT interface found.")
+        }
         intf = endpoints.first
         bulkIn = endpoints.second
         bulkOut = endpoints.third
-        check(connection.claimInterface(intf, true)) { "Unable to claim USB storage interface." }
+        if (!connection.claimInterface(intf, true)) {
+            connection.close()
+            error("Unable to claim USB storage interface.")
+        }
         try {
             capacity = readCapacity()
         } catch (t: Throwable) {
             connection.releaseInterface(intf)
+            connection.close()
             throw t
         }
     }
@@ -72,6 +82,55 @@ class UsbMassStorageWriter(
         }
         synchronizeCache()
         return WriteResult(sourceRead, capacity.bytes)
+    }
+
+    /** Reads the image back from USB and compares source/device SHA-256 digests. */
+    fun verifyImage(input: InputStream, imageSize: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): VerificationResult {
+        check(!closed) { "Writer is closed." }
+        require(imageSize > 0) { "Image is empty." }
+        require(imageSize <= capacity.bytes) { "Image exceeds USB device capacity." }
+        val sourceDigest = MessageDigest.getInstance("SHA-256")
+        val deviceDigest = MessageDigest.getInstance("SHA-256")
+        val blockSize = capacity.blockSize
+        val bufferSize = (CHUNK_BYTES / blockSize).coerceAtLeast(1) * blockSize
+        var compared = 0L
+        var lba = 0L
+        while (compared < imageSize) {
+            val byteCount = minOf(bufferSize.toLong(), alignedTransferSize(imageSize - compared, blockSize)).toInt()
+            val blocks = byteCount / blockSize
+            val deviceBytes = readBlocks(lba, blocks, byteCount)
+            val sourceBytes = ByteArray(byteCount)
+            val sourceLength = minOf(byteCount.toLong(), imageSize - compared).toInt()
+            readFully(input, sourceBytes, sourceLength)
+            sourceDigest.update(sourceBytes, 0, sourceLength)
+            deviceDigest.update(deviceBytes, 0, sourceLength)
+            check(MessageDigest.isEqual(sourceBytes.copyOf(sourceLength), deviceBytes.copyOf(sourceLength))) {
+                "Read-back verification failed near byte $compared. The USB media may be faulty or the write was incomplete."
+            }
+            compared += sourceLength
+            lba += blocks
+            onProgress(compared, imageSize)
+        }
+        val sourceHash = sourceDigest.digest().joinToString("") { "%02x".format(it) }
+        val deviceHash = deviceDigest.digest().joinToString("") { "%02x".format(it) }
+        return VerificationResult(sourceHash, deviceHash, sourceHash == deviceHash)
+    }
+
+    private fun readBlocks(lba: Long, blocks: Int, length: Int): ByteArray {
+        val cdb = if (lba <= 0xffff_ffffL && blocks <= 0xffff) {
+            ByteArray(10).also {
+                it[0] = 0x28
+                putInt(it, 2, lba.toInt())
+                putShort(it, 7, blocks)
+            }
+        } else {
+            ByteArray(16).also {
+                it[0] = 0x88.toByte()
+                putLong(it, 2, lba)
+                putInt(it, 10, blocks)
+            }
+        }
+        return command(cdb, length, true)
     }
 
     private fun readCapacity(): Capacity {
