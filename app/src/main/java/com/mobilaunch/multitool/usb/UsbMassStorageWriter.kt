@@ -1,6 +1,7 @@
 package com.mobilaunch.multitool.usb
 
 import com.mobilaunch.multitool.image.PartitionTableImage
+import com.mobilaunch.multitool.image.Fat32Formatter
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -100,6 +101,115 @@ class UsbMassStorageWriter(
     }
 
     data class PartitionTableWriteResult(val bytesWritten: Long, val bytesVerified: Long)
+
+    data class Fat32FormatResult(
+        val bytesInitialized: Long,
+        val bytesVerified: Long,
+        val metadataSectorsVerified: Int
+    )
+
+    /**
+     * Initializes a planned FAT32 volume using bounded USB transfers. Both FAT copies and
+     * the root-directory cluster are zeroed and read back before boot metadata is committed.
+     * The primary boot sector is written last; this does not copy installer files.
+     */
+    fun formatFat32(
+        layout: Fat32Formatter.Layout,
+        metadataWrites: List<PartitionTableImage.SectorWrite>,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): Fat32FormatResult {
+        check(!closed) { "Writer is closed." }
+        require(layout.bytesPerSector == capacity.blockSize) {
+            "FAT32 sector size does not match the USB logical sector size."
+        }
+        require(layout.partitionStartLba >= 0L && layout.partitionSectors > 0L) {
+            "Invalid FAT32 partition bounds."
+        }
+        require(layout.fatSectors > 0L && layout.sectorsPerCluster > 0) {
+            "Invalid FAT32 allocation geometry."
+        }
+        val partitionEnd = Math.addExact(layout.partitionStartLba, layout.partitionSectors)
+        require(partitionEnd <= capacity.blocks) { "FAT32 partition exceeds USB capacity." }
+        val expectedDataStart = Math.addExact(layout.partitionStartLba,
+            Math.addExact(32L, Math.multiplyExact(2L, layout.fatSectors)))
+        require(layout.dataStartLba == expectedDataStart) { "FAT32 data-area LBA is inconsistent." }
+        val rootEnd = Math.addExact(layout.dataStartLba, layout.sectorsPerCluster.toLong())
+        require(rootEnd <= partitionEnd) { "FAT32 root-directory cluster exceeds the partition." }
+
+        val ordered = orderedPartitionMetadataWrites(metadataWrites, capacity.blocks, capacity.blockSize)
+        val fat1Start = Math.addExact(layout.partitionStartLba, 32L)
+        val fat2Start = Math.addExact(fat1Start, layout.fatSectors)
+        val requiredLbas = setOf(
+            layout.partitionStartLba, layout.partitionStartLba + 1,
+            layout.partitionStartLba + 6, layout.partitionStartLba + 7,
+            fat1Start, fat2Start
+        )
+        require(metadataWrites.size == requiredLbas.size && metadataWrites.map { it.lba }.toSet() == requiredLbas) {
+            "FAT32 metadata must include primary/backup boot and FSInfo sectors plus both FAT headers."
+        }
+        require(metadataWrites.all { it.bytes.size == capacity.blockSize }) {
+            "FAT32 metadata writes must each contain exactly one logical sector."
+        }
+
+        val zeroRanges = fat32InitializationZeroRanges(layout)
+        val zeroBytes = zeroRanges.sumOf { Math.multiplyExact(it.blocks, capacity.blockSize.toLong()) }
+        val metadataBytes = ordered.sumOf { it.bytes.size.toLong() }
+        val totalBytes = Math.addExact(zeroBytes, metadataBytes)
+        var completed = 0L
+        var bytesWritten = 0L
+        var bytesVerified = 0L
+        try {
+            val zeroBuffer = ByteArray(minOf(CHUNK_BYTES, capacity.blockSize * (CHUNK_BYTES / capacity.blockSize).coerceAtLeast(1)))
+            for (range in zeroRanges) {
+                var lba = range.startLba
+                var remaining = range.blocks
+                while (remaining > 0L) {
+                    checkCancelled(shouldCancel)
+                    val blocks = minOf(remaining, (zeroBuffer.size / capacity.blockSize).toLong()).toInt()
+                    val length = Math.multiplyExact(blocks, capacity.blockSize)
+                    writeBlocks(lba, blocks, zeroBuffer, length)
+                    bytesWritten += length
+                    val actual = readBlocks(lba, blocks, length)
+                    check(digestBytesMatch(zeroBuffer.copyOf(length), actual)) {
+                        "FAT32 zero-initialization read-back failed at LBA $lba."
+                    }
+                    bytesVerified += length
+                    completed += length
+                    onProgress(completed, totalBytes)
+                    lba += blocks
+                    remaining -= blocks
+                }
+            }
+
+            // Commit metadata in descending LBA order: backup structures precede primary boot.
+            for (sectorWrite in ordered) {
+                checkCancelled(shouldCancel)
+                writeBlocks(sectorWrite.lba, 1, sectorWrite.bytes, sectorWrite.bytes.size)
+                bytesWritten += sectorWrite.bytes.size
+                completed += sectorWrite.bytes.size
+                onProgress(completed, totalBytes)
+            }
+            checkCancelled(shouldCancel)
+            synchronizeCache()
+
+            var metadataVerified = 0
+            for (sectorWrite in ordered) {
+                checkCancelled(shouldCancel)
+                val actual = readBlocks(sectorWrite.lba, 1, sectorWrite.bytes.size)
+                check(digestBytesMatch(sectorWrite.bytes, actual)) {
+                    "FAT32 metadata read-back verification failed at LBA ${sectorWrite.lba}."
+                }
+                bytesVerified += actual.size
+                metadataVerified++
+            }
+            return Fat32FormatResult(bytesWritten, bytesVerified, metadataVerified)
+        } catch (failure: Throwable) {
+            if (bytesWritten > 0L) runCatching { synchronizeCache() }
+                .exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
 
     /**
      * Writes only the sparse partition-table sectors, then reads every sector back.
@@ -351,6 +461,21 @@ class UsbMassStorageWriter(
                 previousEnd = end
             }
             return sorted.asReversed()
+        }
+
+
+        internal data class LbaRange(val startLba: Long, val blocks: Long)
+
+        /** Full FAT copies and the root-directory cluster are initialized without large buffers. */
+        internal fun fat32InitializationZeroRanges(layout: Fat32Formatter.Layout): List<LbaRange> {
+            require(layout.partitionStartLba >= 0L && layout.fatSectors > 0L && layout.sectorsPerCluster > 0)
+            val fat1 = Math.addExact(layout.partitionStartLba, 32L)
+            val fat2 = Math.addExact(fat1, layout.fatSectors)
+            return listOf(
+                LbaRange(fat1, layout.fatSectors),
+                LbaRange(fat2, layout.fatSectors),
+                LbaRange(layout.dataStartLba, layout.sectorsPerCluster.toLong())
+            )
         }
 
         private const val CHUNK_BYTES = 16 * 1024

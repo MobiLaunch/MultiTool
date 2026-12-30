@@ -15,7 +15,6 @@ object Fat32Formatter {
     private const val BACKUP_BOOT_SECTOR = 6
     private const val FSINFO_SECTOR = 1
     private const val BACKUP_FSINFO_SECTOR = 7
-    private const val FAT32_MASK = 0x0fffffffL
 
     data class Layout(
         val partitionStartLba: Long,
@@ -41,6 +40,7 @@ object Fat32Formatter {
         require(bps in setOf(512, 1024, 2048, 4096)) { "Unsupported FAT32 logical sector size." }
         require(partition.sectorCount > RESERVED_SECTORS) { "Partition is too small for FAT32 metadata." }
         require(partition.sectorCount <= 0xffff_ffffL) { "FAT32 BPB total-sector field cannot represent this partition size." }
+        require(partition.startLba <= 0xffff_ffffL) { "FAT32 BPB hidden-sector field cannot represent this partition start." }
 
         val bytes = Math.multiplyExact(partition.sectorCount, bps.toLong())
         val spc = chooseSectorsPerCluster(bytes, bps)

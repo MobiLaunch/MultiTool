@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import com.mobilaunch.multitool.image.PartitionTableImage
+import com.mobilaunch.multitool.image.Fat32Formatter
+import com.mobilaunch.multitool.image.WindowsMediaPlanner
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -133,6 +135,39 @@ class UsbMassStorageWriterTest {
         assertEquals(closeFailure, thrown.suppressed[0])
     }
 
+
+
+    @Test fun fat32InitializationPlansBothCompleteFatCopiesAndRootCluster() {
+        val plan = (WindowsMediaPlanner.plan(WindowsMediaPlanner.Request(
+            16L * 1024 * 1024 * 1024, 512,
+            WindowsMediaPlanner.Firmware.UEFI, WindowsMediaPlanner.FileSystem.FAT32
+        )) as WindowsMediaPlanner.Result.Ready).plan
+        val (layout, _) = Fat32Formatter.build(plan)
+        val ranges = UsbMassStorageWriter.fat32InitializationZeroRanges(layout)
+        assertEquals(3, ranges.size)
+        assertEquals(layout.partitionStartLba + 32, ranges[0].startLba)
+        assertEquals(layout.fatSectors, ranges[0].blocks)
+        assertEquals(layout.partitionStartLba + 32 + layout.fatSectors, ranges[1].startLba)
+        assertEquals(layout.fatSectors, ranges[1].blocks)
+        assertEquals(layout.dataStartLba, ranges[2].startLba)
+        assertEquals(layout.sectorsPerCluster.toLong(), ranges[2].blocks)
+    }
+
+    @Test fun fat32InitializationUsesLongLbaArithmeticForLargePartitions() {
+        val layout = Fat32Formatter.Layout(
+            partitionStartLba = 4_000_000_000L,
+            partitionSectors = 1_000_000L,
+            bytesPerSector = 512,
+            sectorsPerCluster = 8,
+            fatSectors = 10_000L,
+            dataStartLba = 4_000_000_000L + 32 + 20_000,
+            clusterCount = 120_000L,
+            volumeId = 1L
+        )
+        val ranges = UsbMassStorageWriter.fat32InitializationZeroRanges(layout)
+        assertEquals(4_000_010_032L, ranges[0].startLba)
+        assertEquals(4_000_020_032L, ranges[1].startLba)
+    }
 
     @Test fun partitionMetadataWritesBackupFirstAndProtectiveMbrLast() {
         val writes = listOf(
