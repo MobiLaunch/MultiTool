@@ -87,6 +87,24 @@ object WindowsIsoInspector {
                 emptyList(), warnings
             )
         }
+        val hybridMbr = hasHybridMbr(channel, imageSize)
+        val linuxKernel = files.keys.any {
+            it.equals("CASPER/VMLINUZ", true) || it.equals("LIVE/VMLINUZ", true) ||
+                it.equals("ARCH/BOOT/X86_64/VMLINUZ", true)
+        }
+        val linuxBootConfig = files.keys.any {
+            it.equals("ISOLINUX/ISOLINUX.BIN", true) || it.equals("BOOT/GRUB/GRUB.CFG", true)
+        }
+        if (linuxKernel || linuxBootConfig) {
+            val hybridText = if (hybridMbr) "hybrid MBR present" else "no hybrid MBR detected"
+            if (!hybridMbr) warnings += "No valid hybrid MBR partition entry was found. El Torito bootability does not guarantee that raw USB writing will boot on the target."
+            if (!efiBoot) warnings += "No standard EFI boot file was found in the inspected ISO directory tree."
+            return DiskImageInspector.Report(
+                "Linux ISO", true,
+                "Linux boot files detected · El Torito $platformName · $hybridText · volume '$volume'.",
+                emptyList(), warnings
+            )
+        }
         return DiskImageInspector.Report(
             "ISO9660", bootable,
             if (bootable) "Boot catalog validated · El Torito $platformName · volume '$volume'." else "ISO9660 image detected, but its default El Torito entry is not bootable.",
@@ -140,6 +158,22 @@ object WindowsIsoInspector {
             }
         }
         return files
+    }
+
+    private fun hasHybridMbr(channel: FileChannel, imageSize: Long): Boolean {
+        if (imageSize < 512L) return false
+        val mbr = readAt(channel, 0L, 512) ?: return false
+        if ((mbr[510].toInt() and 255) != 0x55 || (mbr[511].toInt() and 255) != 0xaa) return false
+        val diskSectors = imageSize / 512L
+        for (index in 0 until 4) {
+            val offset = 446 + index * 16
+            val type = mbr[offset + 4].toInt() and 255
+            if (type == 0) continue
+            val first = u32le(mbr, offset + 8)
+            val count = u32le(mbr, offset + 12)
+            if (count > 0L && first < diskSectors && count <= diskSectors - first) return true
+        }
+        return false
     }
 
     private fun readAt(channel: FileChannel, offset: Long, length: Int): ByteArray? {

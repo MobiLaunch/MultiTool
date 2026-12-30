@@ -37,6 +37,20 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun identifiesLinuxIsoAndChecksHybridMbrForRawUsbUse() {
+        val image = makeWindowsIso(1024L, linuxOnly = true)
+        val file = Files.createTempFile("multitool-linux-iso", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertEquals("Linux ISO", report.format)
+                assertTrue(report.valid)
+                assertTrue(report.summary.contains("hybrid MBR present"))
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
     @Test fun rejectsCorruptElToritoCatalogChecksum() {
         val image = makeWindowsIso(1024L)
         image[20 * 2048 + 10] = (image[20 * 2048 + 10].toInt() xor 1).toByte()
@@ -51,7 +65,7 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
-    private fun makeWindowsIso(installWimSize: Long): ByteArray {
+    private fun makeWindowsIso(installWimSize: Long, linuxOnly: Boolean = false): ByteArray {
         // The logical ISO is deliberately sparse on disk; the test payload is metadata-only.
         val bytes = ByteArray(40 * 2048)
         fun descriptor(sector: Int, type: Int): ByteArray {
@@ -98,8 +112,12 @@ class WindowsIsoInspectorTest {
         }
         record(byteArrayOf(0), 21, 2048, true)
         record(byteArrayOf(1), 21, 2048, true)
-        record("SOURCES".toByteArray(), 22, 2048, true)
-        record("BOOTMGR;1".toByteArray(), 23, 1024, false)
+        if (linuxOnly) {
+            record("CASPER".toByteArray(), 22, 2048, true)
+        } else {
+            record("SOURCES".toByteArray(), 22, 2048, true)
+            record("BOOTMGR;1".toByteArray(), 23, 1024, false)
+        }
         System.arraycopy(root, 0, bytes, 21 * 2048, 2048)
         val sources = ByteArray(2048)
         pos = 0
@@ -117,8 +135,12 @@ class WindowsIsoInspectorTest {
         // Add dot entries and setup payload records.
         sourceRecord("\u0000", 22, 2048)
         sourceRecord("\u0001", 22, 2048)
-        sourceRecord("BOOT.WIM;1", 24, 512L * 1024L)
-        sourceRecord("INSTALL.WIM;1", 25, installWimSize)
+        if (linuxOnly) {
+            sourceRecord("VMLINUZ;1", 24, 1024L * 1024L)
+        } else {
+            sourceRecord("BOOT.WIM;1", 24, 512L * 1024L)
+            sourceRecord("INSTALL.WIM;1", 25, installWimSize)
+        }
         System.arraycopy(sources, 0, bytes, 22 * 2048, 2048)
         // EFI boot directory hierarchy.
         val efi = ByteArray(2048)
@@ -150,6 +172,13 @@ class WindowsIsoInspectorTest {
         System.arraycopy(efiFileName, 0, efiFileRec, 33, efiFileName.size)
         System.arraycopy(efiFileRec, 0, bootFile, 0, efiFileRec.size)
         System.arraycopy(bootFile, 0, bytes, 27 * 2048, 2048)
+        if (linuxOnly) {
+            bytes[450] = 0x83.toByte()
+            bytes[510] = 0x55
+            bytes[511] = 0xaa.toByte()
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt(454, 1).putInt(458, bytes.size / 512 - 1)
+        }
         return bytes
     }
 }
