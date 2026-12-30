@@ -24,11 +24,12 @@ class Iso9660FileCatalog private constructor(
         val sizeBytes: Long,
         val interleaved: Boolean,
         val multiExtent: Boolean,
-        val extentInBounds: Boolean = true
+        val extentInBounds: Boolean = true,
+        val sizeAmbiguous: Boolean = false
     )
 
     fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
-        val unsupported = files.filter { it.interleaved || it.multiExtent || !it.extentInBounds }
+        val unsupported = files.filter { it.interleaved || it.multiExtent || !it.extentInBounds || it.sizeAmbiguous }
         require(unsupported.isEmpty()) {
             "ISO contains files with unsupported interleaved or multi-extent layouts; refusing to build an incomplete manifest."
         }
@@ -39,7 +40,7 @@ class Iso9660FileCatalog private constructor(
     fun open(path: String): InputStream {
         val entry = files.singleOrNull { it.path.equals(path.replace('\\', '/'), true) }
             ?: throw IllegalArgumentException("ISO source file was not found uniquely: $path")
-        require(!entry.interleaved && !entry.multiExtent && entry.extentInBounds) {
+        require(!entry.interleaved && !entry.multiExtent && entry.extentInBounds && !entry.sizeAmbiguous) {
             "ISO source uses an unsupported interleaved or multi-extent layout: ${entry.path}."
         }
         val start = Math.multiplyExact(entry.extentLba, SECTOR.toLong())
@@ -163,10 +164,12 @@ class Iso9660FileCatalog private constructor(
                             val interleaved = fileUnit != 0 || interleaveGap != 0
                             val dataOffset = Math.multiplyExact(extent, SECTOR.toLong())
                             val extentInBounds = dataOffset <= imageSize && size <= imageSize - dataOffset
+                            val sizeAmbiguous = size == 0xffff_ffffL
                             if (!extentInBounds) warnings += "ISO file extent exceeds the inspected image and cannot be streamed: $path."
+                            if (sizeAmbiguous) warnings += "ISO file size reaches the 32-bit ceiling; its true size requires verified UDF metadata and cannot be streamed from this record alone: $path."
                             if (multiExtent) warnings += "Multi-extent ISO file is not streamable yet: $path."
                             if (interleaved) warnings += "Interleaved ISO file is not streamable yet: $path."
-                            files += FileEntry(path, extent, size, interleaved, multiExtent, extentInBounds)
+                            files += FileEntry(path, extent, size, interleaved, multiExtent, extentInBounds, sizeAmbiguous)
                         }
                     }
                     cursor += length

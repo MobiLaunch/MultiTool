@@ -130,4 +130,28 @@ class Iso9660FileCatalogTest {
         } finally { Files.deleteIfExists(path) }
     }
 
+    @Test fun refusesIso9660MaximumFileSizeBecauseTrueLengthMayBeInUdf() {
+        val path = Files.createTempFile("multitool-iso-size-ceiling", ".iso")
+        try {
+            buildIso(path).use { channel ->
+                val root = ByteArray(2048)
+                var offset = 0
+                for (record in listOf(
+                    directoryRecord(byteArrayOf(0), 20, 2048, true),
+                    directoryRecord(byteArrayOf(1), 20, 2048, true),
+                    directoryRecord("INSTALL.WIM;1".toByteArray(), 21, 0xffff_ffffL, false)
+                )) { record.copyInto(root, offset); offset += record.size }
+                channel.write(ByteBuffer.wrap(root), 20L * 2048)
+                val finalByte = 21L * 2048 + 0xffff_ffffL - 1L
+                channel.write(ByteBuffer.wrap(byteArrayOf(1)), finalByte)
+                val catalog = Iso9660FileCatalog.inspect(channel, channel.size())
+                val entry = catalog.files.single { it.path == "INSTALL.WIM" }
+                assertTrue(entry.sizeAmbiguous)
+                assertTrue(catalog.warnings.any { it.contains("true size requires verified UDF metadata") })
+                assertThrows(IllegalArgumentException::class.java) { catalog.open("INSTALL.WIM") }
+                assertThrows(IllegalArgumentException::class.java) { catalog.sourceFiles() }
+            }
+        } finally { Files.deleteIfExists(path) }
+    }
+
 }
