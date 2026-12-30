@@ -26,9 +26,13 @@ class Iso9660FileCatalog private constructor(
         val multiExtent: Boolean
     )
 
-    fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> =
-        files.filter { !it.interleaved && !it.multiExtent }
-            .map { WindowsFileCopyPlanner.SourceFile(it.path, it.sizeBytes) }
+    fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
+        val unsupported = files.filter { it.interleaved || it.multiExtent }
+        require(unsupported.isEmpty()) {
+            "ISO contains files with unsupported interleaved or multi-extent layouts; refusing to build an incomplete manifest."
+        }
+        return files.map { WindowsFileCopyPlanner.SourceFile(it.path, it.sizeBytes) }
+    }
 
     /** Opens a bounded stream directly over the original ISO file extent. */
     fun open(path: String): InputStream {

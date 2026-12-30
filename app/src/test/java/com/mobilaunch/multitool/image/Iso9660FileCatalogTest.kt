@@ -93,6 +93,7 @@ class Iso9660FileCatalogTest {
                 val catalog = Iso9660FileCatalog.inspect(channel, channel.size())
                 assertTrue(catalog.warnings.any { it.contains("Multi-extent") })
                 assertThrows(IllegalArgumentException::class.java) { catalog.open("SPLIT.BIN") }
+                assertThrows(IllegalArgumentException::class.java) { catalog.sourceFiles() }
             }
         } finally { Files.deleteIfExists(path) }
     }
