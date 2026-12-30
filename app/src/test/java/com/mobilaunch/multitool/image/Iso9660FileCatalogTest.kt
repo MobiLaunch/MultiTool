@@ -118,7 +118,7 @@ class Iso9660FileCatalogTest {
             buildIso(path).use { channel ->
                 val root = ByteArray(2048)
                 channel.read(ByteBuffer.wrap(root), 20L * 2048)
-                val bootRecordOffset = 34 + 34 + (33 + "SOURCES".length + 1)
+                val bootRecordOffset = 34 + 34 + 33 + "SOURCES".length
                 writeBoth(root, bootRecordOffset + 10, 1_000_000L)
                 channel.write(ByteBuffer.wrap(root), 20L * 2048)
                 val catalog = Iso9660FileCatalog.inspect(channel, channel.size())
