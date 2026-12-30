@@ -272,27 +272,69 @@ internal object UdfVolumeInspector {
         val output = ByteArray(informationLength.toInt())
         val descriptorSize = if (allocationType == 0) 8 else 16
         if (length % descriptorSize != 0) return null
+
+        data class AllocationSegment(val bytes: ByteArray, val offset: Int, val length: Int)
+        val segments = mutableListOf(AllocationSegment(entry, offset, length))
+        val visitedContinuations = mutableSetOf<Long>()
         var outputOffset = 0
-        var cursor = offset
-        val end = offset + length
-        while (cursor < end && outputOffset < output.size) {
-            val rawExtent = u32(entry, cursor)
-            val extentLength = rawExtent and 0x3fffffffL
-            val extentFlags = rawExtent ushr 30
-            val block = u32(entry, cursor + 4)
-            val reference = if (allocationType == 1) u16(entry, cursor + 8) else partitionReference
-            if (extentLength == 0L) { cursor += descriptorSize; continue }
-            if (extentFlags != 0L || reference != partitionReference || block >= partitionLength ||
-                extentLength > (partitionLength - block) * blockSize.toLong()) return null
-            val absoluteBlock = partitionStart + block
-            if (absoluteBlock > Long.MAX_VALUE / blockSize) return null
-            val absoluteOffset = absoluteBlock * blockSize
-            val copyLength = minOf(extentLength, (output.size - outputOffset).toLong()).toInt()
-            if (absoluteOffset > imageSize || copyLength.toLong() > imageSize - absoluteOffset) return null
-            val data = readAt(channel, absoluteOffset, copyLength) ?: return null
-            System.arraycopy(data, 0, output, outputOffset, data.size)
-            outputOffset += data.size
-            cursor += descriptorSize
+        var segmentIndex = 0
+        var continuationCount = 0
+
+        while (segmentIndex < segments.size && outputOffset < output.size) {
+            val segment = segments[segmentIndex]
+            if (segment.offset < 0 || segment.length < 0 ||
+                segment.offset > segment.bytes.size - segment.length ||
+                segment.length % descriptorSize != 0) return null
+            var cursor = segment.offset
+            val end = segment.offset + segment.length
+            var continued = false
+
+            while (cursor < end && outputOffset < output.size) {
+                val rawExtent = u32(segment.bytes, cursor)
+                val extentLength = rawExtent and 0x3fffffffL
+                val extentFlags = (rawExtent ushr 30).toInt()
+                if (extentLength == 0L) break
+                val block = u32(segment.bytes, cursor + 4)
+                val reference = if (allocationType == 1) u16(segment.bytes, cursor + 8) else partitionReference
+                if (reference != partitionReference || block >= partitionLength) return null
+
+                if (extentFlags == 3) {
+                    if (++continuationCount > 64 || !visitedContinuations.add(block) ||
+                        extentLength < 24L || extentLength > blockSize.toLong()) return null
+                    val absoluteBlock = partitionStart + block
+                    if (absoluteBlock > Long.MAX_VALUE / blockSize) return null
+                    val absoluteOffset = absoluteBlock * blockSize
+                    if (absoluteOffset > imageSize || blockSize.toLong() > imageSize - absoluteOffset) return null
+                    val aed = readAt(channel, absoluteOffset, blockSize) ?: return null
+                    if (!validTag(aed, 258) || u32(aed, 12) != block) return null
+                    val allocationLength = u32(aed, 20)
+                    if (allocationLength > (blockSize - 24).toLong() ||
+                        allocationLength + 24L > extentLength ||
+                        allocationLength % descriptorSize != 0L) return null
+                    segments.add(segmentIndex + 1, AllocationSegment(aed, 24, allocationLength.toInt()))
+                    continued = true
+                    break
+                }
+
+                if (extentFlags !in 0..2 ||
+                    extentLength > (partitionLength - block) * blockSize.toLong()) return null
+                val copyLength = minOf(extentLength, (output.size - outputOffset).toLong()).toInt()
+                if (extentFlags == 0) {
+                    val absoluteBlock = partitionStart + block
+                    if (absoluteBlock > Long.MAX_VALUE / blockSize) return null
+                    val absoluteOffset = absoluteBlock * blockSize
+                    if (absoluteOffset > imageSize || copyLength.toLong() > imageSize - absoluteOffset) return null
+                    val data = readAt(channel, absoluteOffset, copyLength) ?: return null
+                    System.arraycopy(data, 0, output, outputOffset, data.size)
+                } else {
+                    // Allocated-but-unrecorded and unallocated extents read as zeroes.
+                    java.util.Arrays.fill(output, outputOffset, outputOffset + copyLength, 0.toByte())
+                }
+                outputOffset += copyLength
+                cursor += descriptorSize
+            }
+            segmentIndex++
+            if (continued) continue
         }
         return if (outputOffset == output.size) output else null
     }

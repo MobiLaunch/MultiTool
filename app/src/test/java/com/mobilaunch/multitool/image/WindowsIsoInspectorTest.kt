@@ -130,12 +130,28 @@ class WindowsIsoInspectorTest {
         ByteBuffer.wrap(fsd).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(fsd, 16, 2032).toShort())
         fsd[4] = (0 until 16).filter { it != 4 }.sumOf { fsd[it].toInt() and 255 }.toByte()
         System.arraycopy(fsd, 0, image, 271 * 2048, 2048)
-        fun fileEntry(physicalBlock: Int, logicalBlock: Int, fileType: Int, infoLength: Long, data: ByteArray) {
+        fun fileEntry(
+            physicalBlock: Int, logicalBlock: Int, fileType: Int, infoLength: Long,
+            data: ByteArray, useContinuation: Boolean = false
+        ) {
             val fe = tag(261, logicalBlock)
             fe[27] = fileType.toByte()
-            ByteBuffer.wrap(fe).order(ByteOrder.LITTLE_ENDIAN)
-                .putShort(34, 3).putLong(56, infoLength).putInt(168, 0).putInt(172, data.size)
-            System.arraycopy(data, 0, fe, 176, data.size)
+            val b = ByteBuffer.wrap(fe).order(ByteOrder.LITTLE_ENDIAN)
+            if (useContinuation) {
+                b.putShort(34, 0).putLong(56, infoLength).putInt(168, 0).putInt(172, 8)
+                b.putInt(176, (3L shl 30 or 32L).toInt()).putInt(180, 5)
+                val aed = tag(258, 5)
+                ByteBuffer.wrap(aed).order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(20, 8).putInt(24, data.size).putInt(28, 6)
+                ByteBuffer.wrap(aed).order(ByteOrder.LITTLE_ENDIAN).putShort(10, 16.toShort())
+                ByteBuffer.wrap(aed).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(aed, 16, 16).toShort())
+                aed[4] = (0 until 16).filter { it != 4 }.sumOf { aed[it].toInt() and 255 }.toByte()
+                System.arraycopy(aed, 0, image, 275 * 2048, 2048)
+                System.arraycopy(data, 0, image, 276 * 2048, data.size)
+            } else {
+                b.putShort(34, 3).putLong(56, infoLength).putInt(168, 0).putInt(172, data.size)
+                System.arraycopy(data, 0, fe, 176, data.size)
+            }
             ByteBuffer.wrap(fe).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(fe, 16, 2032).toShort())
             fe[4] = (0 until 16).filter { it != 4 }.sumOf { fe[it].toInt() and 255 }.toByte()
             System.arraycopy(fe, 0, image, physicalBlock * 2048, 2048)
@@ -155,7 +171,7 @@ class WindowsIsoInspectorTest {
             return d
         }
         val rootData = fid("SOURCES", 3, true)
-        fileEntry(272, 2, 4, rootData.size.toLong(), rootData)
+        fileEntry(272, 2, 4, rootData.size.toLong(), rootData, useContinuation = true)
         val sourceData = fid("INSTALL.WIM", 4, false)
         fileEntry(273, 3, 4, sourceData.size.toLong(), sourceData)
         fileEntry(274, 4, 5, 5L * 1024L * 1024L * 1024L, byteArrayOf())
