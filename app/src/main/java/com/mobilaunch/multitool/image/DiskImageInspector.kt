@@ -69,14 +69,14 @@ object DiskImageInspector {
             if (first < firstUsable || last < first || last > lastUsable) return invalid("Partition " + (i + 1) + " has invalid LBA bounds.")
             val nameEnd = off + minOf(entrySize, 128)
             val name = String(entries, off + 56, nameEnd - off - 56, Charsets.UTF_16LE).trimEnd('\u0000').take(36)
-            partitions += Partition(i + 1, typeGuid, name, first, last, describe(typeGuid))
+            partitions += Partition(i + 1, typeGuid, name, first, last, describePartitionType(typeGuid))
         }
         val warnings = mutableListOf<String>()
         if (!protective) warnings += "Protective MBR entry is missing."
         if (backupLba >= imageSize / SECTOR) warnings += "Backup GPT header LBA is outside the image."
         if (partitions.isEmpty()) warnings += "No allocated GPT partitions were found."
         val recognized = partitions.count { it.type != "Unknown" }
-        return Report("GPT", true, "Valid primary GPT · " + partitions.size + " partition(s) · " + recognized + " recognized EFI/ChromeOS partition(s).", partitions, warnings)
+        return Report("GPT", true, "Valid primary GPT · " + partitions.size + " partition(s) · " + recognized + " recognized partition type(s).", partitions, warnings)
     }
 
 
@@ -252,11 +252,19 @@ object DiskImageInspector {
             data[offset + 12].toInt() and 255, data[offset + 13].toInt() and 255,
             data[offset + 14].toInt() and 255, data[offset + 15].toInt() and 255)
     }
-    private fun describe(guid: String) = when (guid) {
+    internal fun describePartitionType(guid: String) = when (guid.lowercase(Locale.ROOT)) {
         "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" -> "EFI System"
+        "e3c9e316-0b5c-4db8-817d-f92df00215ae" -> "Microsoft Reserved"
+        "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" -> "Microsoft Basic Data"
+        "de94bba4-06d1-4d40-a16a-bfd50179d6ac" -> "Windows Recovery"
+        "0fc63daf-8483-4772-8e79-3d69d8477de4" -> "Linux filesystem"
+        "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f" -> "Linux swap"
         "fe3a2a5d-4f32-41a7-b725-accc3285a309" -> "ChromeOS kernel"
         "3cb8e202-3b7e-47dd-8a3c-7ff2a13cfcec" -> "ChromeOS root"
         "2e0a753d-9e48-43b0-8337-b15192cb1b5e" -> "ChromeOS reserved"
+        "7c3457ef-0000-11aa-aa11-00306543ecac" -> "Apple APFS"
+        "48465300-0000-11aa-aa11-00306543ecac" -> "Apple HFS"
+        "426f6f74-0000-11aa-aa11-00306543ecac" -> "Apple Boot"
         else -> "Unknown"
     }
 }

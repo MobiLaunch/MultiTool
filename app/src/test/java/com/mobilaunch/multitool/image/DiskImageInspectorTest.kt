@@ -11,6 +11,19 @@ import java.nio.file.StandardOpenOption
 import java.util.zip.CRC32
 
 class DiskImageInspectorTest {
+    @Test fun recognizesCommonWindowsLinuxChromeOsAndApplePartitionTypes() {
+        assertEquals("EFI System", DiskImageInspector.describePartitionType("c12a7328-f81f-11d2-ba4b-00a0c93ec93b"))
+        assertEquals("Microsoft Basic Data", DiskImageInspector.describePartitionType("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"))
+        assertEquals("Windows Recovery", DiskImageInspector.describePartitionType("de94bba4-06d1-4d40-a16a-bfd50179d6ac"))
+        assertEquals("Linux filesystem", DiskImageInspector.describePartitionType("0fc63daf-8483-4772-8e79-3d69d8477de4"))
+        assertEquals("ChromeOS kernel", DiskImageInspector.describePartitionType("fe3a2a5d-4f32-41a7-b725-accc3285a309"))
+        assertEquals("Apple APFS", DiskImageInspector.describePartitionType("7C3457EF-0000-11AA-AA11-00306543ECAC"))
+    }
+
+    @Test fun unknownPartitionTypesRemainUnknown() {
+        assertEquals("Unknown", DiskImageInspector.describePartitionType("00000000-0000-0000-0000-000000000001"))
+    }
+
     @Test fun validatesGptAndRecognizesChromeOsTypes() {
         val image = makeGpt()
         val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
