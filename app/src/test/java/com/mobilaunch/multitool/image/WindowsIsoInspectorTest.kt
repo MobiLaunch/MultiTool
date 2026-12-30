@@ -230,7 +230,11 @@ class WindowsIsoInspectorTest {
                  assertEquals(5L * 1024L * 1024L * 1024L, files["SOURCES/INSTALL.WIM"])
                  assertEquals(1234L, files["INDIRECT.BIN"])
                  val windowsReport = WindowsIsoInspector.inspect(channel, image.size.toLong())
-                 assertTrue(windowsReport.warnings.any { it.contains("valid .swm parts") })
+                 assertTrue(windowsReport.warnings.any { it.contains("valid .swm parts") }
+                  val catalog = Iso9660FileCatalog.inspect(channel, image.size.toLong())
+                  val mediaPlan = WindowsUsbMediaPreparer.prepare(catalog, 16L * 1024L * 1024L * 1024L, 512)
+                  assertTrue("Unexpected UDF-aware media plan: $mediaPlan",
+                      mediaPlan is WindowsUsbMediaPreparer.Result.RequiresWimSplit))
             }
 
             // Rebuild the LVD with a real Type-2 virtual partition map and

@@ -40,10 +40,30 @@ object WindowsUsbMediaPreparer {
         safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
     ): Result {
         return try {
+            val udfSizes = catalog.udfFileSizes()
+            val udfPathKeys = udfSizes.keys.map { it.replace('\\', '/').trim('/').lowercase(java.util.Locale.ROOT) }
+            if (udfPathKeys.size != udfPathKeys.distinct().size) {
+                return Result.Rejected("UDF metadata contains duplicate case-insensitive paths.")
+            }
+            if (udfSizes.values.any { it < 0L }) {
+                return Result.Rejected("UDF metadata contains a negative file size.")
+            }
+            val oversizedWim = udfSizes.entries.firstOrNull {
+                it.key.replace('\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true) &&
+                    it.value > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
+            }
+            if (oversizedWim != null) return Result.RequiresWimSplit(listOf("SOURCES/INSTALL.WIM"))
+            val oversizedEsd = udfSizes.entries.firstOrNull {
+                it.key.replace('\\', '/').trim('/').equals("SOURCES/INSTALL.ESD", true) &&
+                    it.value > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
+            }
+            if (oversizedEsd != null) {
+                return Result.Rejected("UDF install.esd exceeds FAT32's per-file limit and requires verified ESD-to-WIM conversion.")
+            }
             val sources = catalog.sourceFiles()
             when (val result = prepare(
                 sources, targetBytes, logicalSectorBytes, safetyReserveBytes,
-                udfFileSizes = catalog.udfFileSizes()
+                udfFileSizes = udfSizes
             )) {
                 is Result.Ready -> result.copy(sourceCatalog = catalog)
                 else -> result
