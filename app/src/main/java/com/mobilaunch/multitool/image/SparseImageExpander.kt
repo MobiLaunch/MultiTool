@@ -36,10 +36,12 @@ object SparseImageExpander {
         input: InputStream,
         output: OutputStream,
         maxOutputBytes: Long = DEFAULT_MAX_OUTPUT_BYTES,
+        shouldCancel: () -> Boolean = { false },
         onProgress: ((Long, Long) -> Unit)? = null
     ): Result {
         require(maxOutputBytes > 0L) { "Expanded-image size limit must be positive." }
-        val fixed = readExact(input, BASE_HEADER)
+        checkCancelled(shouldCancel)
+        val fixed = readExact(input, BASE_HEADER, shouldCancel)
         val header = ByteBuffer.wrap(fixed).order(ByteOrder.LITTLE_ENDIAN)
         require((header.int.toLong() and 0xffffffffL) == MAGIC) { "Not an Android sparse image." }
         val major = header.short.toInt() and 0xffff
@@ -58,7 +60,7 @@ object SparseImageExpander {
         require(totalBlocks <= Long.MAX_VALUE / blockSize) { "Expanded image size overflows." }
         val expandedSize = totalBlocks * blockSize
         require(expandedSize <= maxOutputBytes) { "Expanded image is $expandedSize bytes; configured limit is $maxOutputBytes." }
-        skipExact(input, (fileHeaderSize - BASE_HEADER).toLong())
+        skipExact(input, (fileHeaderSize - BASE_HEADER).toLong(), shouldCancel)
 
         val crc = CRC32()
         val zeroes = ByteArray(BUFFER_SIZE)
@@ -73,6 +75,7 @@ object SparseImageExpander {
             var remaining = length
             var offset = 0
             while (remaining > 0L) {
+                checkCancelled(shouldCancel)
                 val count = minOf(remaining, transfer.size.toLong()).toInt()
                 for (i in 0 until count) transfer[i] = pattern[(offset + i) % pattern.size]
                 output.write(transfer, 0, count)
@@ -83,7 +86,8 @@ object SparseImageExpander {
         }
 
         repeat(totalChunks.toInt()) {
-            val chunkBytes = readExact(input, chunkHeaderSize)
+            checkCancelled(shouldCancel)
+            val chunkBytes = readExact(input, chunkHeaderSize, shouldCancel)
             val ch = ByteBuffer.wrap(chunkBytes).order(ByteOrder.LITTLE_ENDIAN)
             val type = ch.short.toInt() and 0xffff
             ch.short
@@ -99,7 +103,7 @@ object SparseImageExpander {
                     var left = expected
                     while (left > 0L) {
                         val count = minOf(left, transfer.size.toLong()).toInt()
-                        readExact(input, count).also { output.write(it); crc.update(it) }
+                        readExact(input, count, shouldCancel).also { output.write(it); crc.update(it) }
                         left -= count
                     }
                     produced += expected
@@ -108,7 +112,7 @@ object SparseImageExpander {
                 CHUNK_FILL -> {
                     require(chunkBlocks > 0L && chunkBlocks <= (totalBlocks - produced / blockSize)) { "FILL chunk exceeds expanded image bounds." }
                     require(dataBytes == 4L) { "FILL chunk must contain exactly one 4-byte pattern." }
-                    val pattern = readExact(input, 4)
+                    val pattern = readExact(input, 4, shouldCancel)
                     val length = chunkBlocks * blockSize
                     writeRepeated(pattern, length)
                     produced += length
@@ -120,6 +124,7 @@ object SparseImageExpander {
                     val length = chunkBlocks * blockSize
                     var left = length
                     while (left > 0L) {
+                        checkCancelled(shouldCancel)
                         val count = minOf(left, zeroes.size.toLong()).toInt()
                         output.write(zeroes, 0, count)
                         crc.update(zeroes, 0, count)
@@ -130,7 +135,7 @@ object SparseImageExpander {
                 }
                 CHUNK_CRC32 -> {
                     require(chunkBlocks == 0L && dataBytes == 4L) { "CRC32 chunk has invalid dimensions." }
-                    val expected = ByteBuffer.wrap(readExact(input, 4)).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+                    val expected = ByteBuffer.wrap(readExact(input, 4, shouldCancel)).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
                     require(crc.value == expected) { "Sparse CRC32 chunk does not match expanded data." }
                     crcChunks++
                 }
@@ -139,6 +144,7 @@ object SparseImageExpander {
             require(produced <= expandedSize) { "Sparse chunks exceed declared expanded size." }
             onProgress?.invoke(produced, expandedSize)
         }
+        checkCancelled(shouldCancel)
         require(produced == expandedSize) { "Sparse chunks produced $produced bytes; expected $expandedSize." }
         if (imageChecksum != 0L) require(crc.value == imageChecksum) { "Sparse image checksum does not match expanded data." }
         require(input.read() == -1) { "Unexpected trailing bytes after sparse image chunks." }
@@ -146,10 +152,15 @@ object SparseImageExpander {
         return Result(expandedSize, totalChunks.toInt(), raw, fill, dontCare, crcChunks)
     }
 
-    private fun readExact(input: InputStream, size: Int): ByteArray {
+    private fun checkCancelled(shouldCancel: () -> Boolean) {
+        if (shouldCancel()) throw java.util.concurrent.CancellationException("Sparse image expansion cancelled by user.")
+    }
+
+    private fun readExact(input: InputStream, size: Int, shouldCancel: () -> Boolean = { false }): ByteArray {
         val result = ByteArray(size)
         var offset = 0
         while (offset < size) {
+            checkCancelled(shouldCancel)
             val count = input.read(result, offset, size - offset)
             if (count < 0) throw EOFException("Sparse image is truncated.")
             if (count == 0) continue
@@ -158,10 +169,11 @@ object SparseImageExpander {
         return result
     }
 
-    private fun skipExact(input: InputStream, size: Long) {
+    private fun skipExact(input: InputStream, size: Long, shouldCancel: () -> Boolean = { false }) {
         var remaining = size
         val scratch = ByteArray(4096)
         while (remaining > 0L) {
+            checkCancelled(shouldCancel)
             val skipped = input.skip(remaining)
             if (skipped > 0L) remaining -= skipped
             else {

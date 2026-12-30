@@ -32,6 +32,39 @@ class SparseImageExpanderTest {
         assertEquals(1, result.crcChunks)
     }
 
+    @Test fun cancellationBeforeExpansionWritesNoOutput() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4))))
+        val output = ByteArrayOutputStream()
+        try {
+            SparseImageExpander.expand(
+                ByteArrayInputStream(sparse), output, shouldCancel = { true }
+            )
+            fail("Expected cancellation.")
+        } catch (expected: java.util.concurrent.CancellationException) {
+            assertTrue(expected.message!!.contains("cancelled"))
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test fun cancellationBetweenChunksStopsFurtherExpansion() {
+        val sparse = image(
+            2,
+            listOf(raw(byteArrayOf(1, 2, 3, 4)), raw(byteArrayOf(5, 6, 7, 8)))
+        )
+        val output = ByteArrayOutputStream()
+        var cancel = false
+        try {
+            SparseImageExpander.expand(
+                ByteArrayInputStream(sparse), output,
+                shouldCancel = { cancel },
+                onProgress = { _, _ -> cancel = true }
+            )
+            fail("Expected cancellation after the first chunk.")
+        } catch (expected: java.util.concurrent.CancellationException) {
+            assertEquals(byteArrayOf(1, 2, 3, 4).toList(), output.toByteArray().toList())
+        }
+    }
+
     @Test fun rejectsRawChunkWithWrongPayloadLength() {
         val sparse = image(1, listOf(chunk(0xcac1, 1, byteArrayOf(1, 2, 3))))
         try {

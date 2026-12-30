@@ -467,12 +467,15 @@ class MainActivity : ComponentActivity() {
                                                 val output = expanded.outputStream()
                                                 val result = source.use { input ->
                                                     output.use { out ->
-                                                        SparseImageExpander.expand(input, out) { done, total ->
+                                                        SparseImageExpander.expand(
+                                                            input, out,
+                                                            shouldCancel = { cancelRequested.get() },
+                                                            onProgress = { done, total ->
                                                             runOnUiThread {
                                                                 progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
                                                                 status = "Expanding sparse image · " + formatBytes(done) + " of " + formatBytes(total)
                                                             }
-                                                        }
+                                                        )
                                                     }
                                                 }
                                                 check(expanded.length() == result.expandedBytes) { "Expanded image size verification failed." }
