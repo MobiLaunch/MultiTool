@@ -110,13 +110,6 @@ class UsbMassStorageWriter(
         val metadataSectorsVerified: Int
     )
 
-    data class Fat32FileWriteResult(
-        val sourceBytes: Long,
-        val deviceBytesVerified: Long,
-        val sourceSha256: String,
-        val deviceSha256: String
-    )
-
     /** Streams one allocated file into its contiguous FAT32 clusters and verifies every byte. */
     fun writeFat32File(
         layout: Fat32Formatter.Layout,
@@ -124,7 +117,7 @@ class UsbMassStorageWriter(
         input: InputStream,
         shouldCancel: () -> Boolean = { false },
         onProgress: (Long, Long) -> Unit = { _, _ -> }
-    ): Fat32FileWriteResult {
+    ): Fat32FileDataWriter.Result {
         check(!closed) { "Writer is closed." }
         require(layout.bytesPerSector == capacity.blockSize) {
             "FAT32 sector size does not match the USB logical sector size."

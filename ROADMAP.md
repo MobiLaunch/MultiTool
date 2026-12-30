@@ -9,9 +9,9 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #106 — PASS** (105 unit tests + debug APK build). Run #107 failed at compilation because the new USB writer facade omitted imports for the image-package allocation/data-writer classes; imports corrected in the current follow-up, CI pending.
+- Latest verified CI: **Run #106 — PASS** (105 unit tests + debug APK build). Runs #107/#108 failed at compilation due to missing imports followed by a duplicate facade result type; the facade now returns the data writer's result type directly, CI pending.
 - Latest verified implementation: [e5c0119](https://github.com/MobiLaunch/MultiTool/commit/e5c011935d0cbd1a1129a14fb4738a3b42b1e527) — safe Windows file-manifest preflight; CI run [#102](https://github.com/MobiLaunch/MultiTool/actions/runs/52835832993) PASS.
-- Latest feature implementation: bounded FAT32 file-data streaming and read-back verification was added; run #107 exposed missing imports in the USB facade, corrected in the current follow-up. Directory records/LFN and integration remain incomplete.
+- Latest feature implementation: bounded FAT32 file-data streaming and read-back verification was added; runs #107/#108 exposed USB facade import and return-type mismatches, corrected in the current follow-up. Directory records/LFN and integration remain incomplete.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [fe1a433](https://github.com/MobiLaunch/MultiTool/commit/fe1a433e9df1719ffa9c35b967d34e810f0f9b00) — correct FAT32 allocation test; CI run [#106](https://github.com/MobiLaunch/MultiTool/actions/runs/52837139345) PASS.
 - Latest implementation commit: bounded FAT32 file-data streaming and read-back verification; CI pending.
@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [0987e94](https://github.com/MobiLaunch/MultiTool/commit/0987e94cc3271402cc1cc3dd3d8510460ff56e6b) | Add missing FAT32 writer imports; next CI exposed facade/result type mismatch | FAIL — Android CI run [#108](https://github.com/MobiLaunch/MultiTool/actions/runs/52838644001); return type fixed in follow-up, CI pending |
 | [00439bc](https://github.com/MobiLaunch/MultiTool/commit/00439bc0fe214a3d7c9d19e903ce8da06997d358) | Add bounded FAT32 file streaming and read-back verification; USB facade missing imports | FAIL — Android CI run [#107](https://github.com/MobiLaunch/MultiTool/actions/runs/52838416680); imports fixed in follow-up, CI pending |
 | [fe1a433](https://github.com/MobiLaunch/MultiTool/commit/fe1a433e9df1719ffa9c35b967d34e810f0f9b00) | Correct FAT32 allocation test expectation; verified allocator and test suite | PASS — Android CI run [#106](https://github.com/MobiLaunch/MultiTool/actions/runs/52837139345) |
 | [d7252a9](https://github.com/MobiLaunch/MultiTool/commit/d7252a9eb2990c546bf9f3e944585ec237c916b1) | Fix FAT32 allocator's `PlannedFile.destinationPath` reference; allocator compiles, but CI exposed an invalid test expectation for cluster 5 | FAIL — Android CI run [#105](https://github.com/MobiLaunch/MultiTool/actions/runs/52836870037); test corrected in follow-up commit, CI pending |
