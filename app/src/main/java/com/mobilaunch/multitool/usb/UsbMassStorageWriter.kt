@@ -5,6 +5,9 @@ import com.mobilaunch.multitool.image.Fat32Formatter
 import com.mobilaunch.multitool.image.Fat32FileAllocation
 import com.mobilaunch.multitool.image.Fat32FileDataWriter
 import com.mobilaunch.multitool.image.Fat32DirectoryTreePlanner
+import com.mobilaunch.multitool.image.Fat32DirectoryDataWriter
+import com.mobilaunch.multitool.image.Fat32FatTableWriter
+import com.mobilaunch.multitool.image.Fat32DirectoryTreePlanner
 import com.mobilaunch.multitool.image.Fat32DirectoryCommitter
 
 import android.hardware.usb.UsbConstants
@@ -167,6 +170,26 @@ class UsbMassStorageWriter(
         return Fat32DirectoryCommitResult(
             result.bytesWritten, result.bytesVerified, result.directoriesWritten, result.fatSectorsVerified
         )
+    }
+
+    /** Writes and verifies directory clusters; child directories are written before root entries. */
+    fun writeFat32DirectoryData(layout: Fat32Formatter.Layout, plan: Fat32DirectoryTreePlanner.Plan,
+        shouldCancel: () -> Boolean = { false }, onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): Fat32DirectoryDataWriter.Result {
+        check(!closed) { "Writer is closed." }
+        require(layout.bytesPerSector == capacity.blockSize)
+        require(Math.addExact(layout.partitionStartLba, layout.partitionSectors) <= capacity.blocks)
+        return Fat32DirectoryDataWriter.write(layout, plan, ::writeBlocks, ::readBlocks, ::synchronizeCache, shouldCancel, onProgress)
+    }
+
+    /** Commits matching FAT1/FAT2 sectors and verifies every sector from the device. */
+    fun writeFat32FatMetadata(layout: Fat32Formatter.Layout, writes: List<PartitionTableImage.SectorWrite>,
+        shouldCancel: () -> Boolean = { false }, onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): Fat32FatTableWriter.Result {
+        check(!closed) { "Writer is closed." }
+        require(layout.bytesPerSector == capacity.blockSize)
+        require(Math.addExact(layout.partitionStartLba, layout.partitionSectors) <= capacity.blocks)
+        return Fat32FatTableWriter.write(layout, writes, ::writeBlocks, ::readBlocks, ::synchronizeCache, shouldCancel, onProgress)
     }
 
     /**
