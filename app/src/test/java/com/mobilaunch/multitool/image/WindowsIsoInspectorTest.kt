@@ -297,7 +297,7 @@ class WindowsIsoInspectorTest {
 
     private fun makeWindowsIso(installWimSize: Long, linuxOnly: Boolean = false, includeHybridMbr: Boolean = true): ByteArray {
         // The logical ISO is deliberately sparse on disk; the test payload is metadata-only.
-        val bytes = ByteArray(40 * 2048)
+        val bytes = ByteArray(2 * 1024 * 1024)
         fun descriptor(sector: Int, type: Int): ByteArray {
             val d = ByteArray(2048)
             d[0] = type.toByte()
@@ -309,6 +309,9 @@ class WindowsIsoInspectorTest {
         System.arraycopy("MULTITOOL_WIN".toByteArray(), 0, pvd, 40, 13)
         // Root directory record uses ISO9660 both-endian extent and length fields.
         pvd[156] = 34
+        pvd[156 + 25] = 2
+        pvd[156 + 32] = 1
+        pvd[156 + 33] = 0
         putBothEndian32(pvd, 158, 21L)
         putBothEndian32(pvd, 166, 2048L)
         System.arraycopy(pvd, 0, bytes, 16 * 2048, 2048)
