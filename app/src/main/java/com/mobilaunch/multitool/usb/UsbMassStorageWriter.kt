@@ -104,7 +104,7 @@ class UsbMassStorageWriter(
             readFully(input, sourceBytes, sourceLength)
             sourceDigest.update(sourceBytes, 0, sourceLength)
             deviceDigest.update(deviceBytes, 0, sourceLength)
-            check(MessageDigest.isEqual(sourceBytes.copyOf(sourceLength), deviceBytes.copyOf(sourceLength))) {
+            check(digestBytesMatch(sourceBytes.copyOf(sourceLength), deviceBytes.copyOf(sourceLength))) {
                 "Read-back verification failed near byte $compared. The USB media may be faulty or the write was incomplete."
             }
             compared += sourceLength
@@ -231,6 +231,8 @@ class UsbMassStorageWriter(
 
     companion object {
         private const val CHUNK_BYTES = 16 * 1024
+
+        internal fun digestBytesMatch(source: ByteArray, device: ByteArray): Boolean = MessageDigest.isEqual(source, device)
 
         internal fun alignedTransferSize(imageSize: Long, blockSize: Int): Long {
             require(imageSize > 0) { "Image is empty." }
