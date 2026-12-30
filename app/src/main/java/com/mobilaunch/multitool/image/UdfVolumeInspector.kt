@@ -336,9 +336,10 @@ internal object UdfVolumeInspector {
         return crc
     }
 
-    private fun readAt(channel: FileChannel, offset: Long): ByteArray? {
-        if (offset < 0L || offset > channel.size() - SECTOR) return null
-        val buffer = ByteBuffer.allocate(SECTOR)
+    private fun readAt(channel: FileChannel, offset: Long, length: Int = SECTOR): ByteArray? {
+        if (length <= 0 || length > MAX_DIRECTORY_BYTES || offset < 0L ||
+            offset > channel.size() - length.toLong()) return null
+        val buffer = ByteBuffer.allocate(length)
         var position = offset
         while (buffer.hasRemaining()) {
             val n = channel.read(buffer, position)
