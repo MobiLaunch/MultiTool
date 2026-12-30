@@ -101,6 +101,7 @@ class WindowsIsoInspectorTest {
         }
         val anchor = tag(2, 256)
         ByteBuffer.wrap(anchor).order(ByteOrder.LITTLE_ENDIAN).putInt(16, 2048).putInt(20, 257)
+        ByteBuffer.wrap(anchor).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(anchor, 16, 2032).toShort())
         anchor[4] = (0 until 16).filter { it != 4 }.sumOf { anchor[it].toInt() and 255 }.toByte()
         val lvd = tag(6, 257)
         ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN).putInt(212, 2048)
