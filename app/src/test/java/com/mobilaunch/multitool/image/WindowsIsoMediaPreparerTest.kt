@@ -9,8 +9,8 @@ class WindowsIsoMediaPreparerTest {
         partitionSectors = 1_046_560L,
         bytesPerSector = 512,
         sectorsPerCluster = 8,
-        fatSectors = 128L,
-        dataStartLba = 2336L,
+        fatSectors = 1024L,
+        dataStartLba = 4128L,
         clusterCount = 130_784L,
         volumeId = 7L
     )

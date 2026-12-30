@@ -75,6 +75,14 @@ object WindowsIsoMediaPreparer {
         val expectedDataStart = Math.addExact(layout.partitionStartLba,
             Math.addExact(32L, Math.multiplyExact(2L, layout.fatSectors)))
         require(layout.dataStartLba == expectedDataStart)
+        val fatEntryCapacity = Math.multiplyExact(layout.fatSectors, (layout.bytesPerSector / 4).toLong())
+        require(fatEntryCapacity >= layout.clusterCount + 2L) {
+            "FAT32 allocation table is too small for the declared data-cluster count."
+        }
+        val dataSectors = layout.partitionSectors - 32L - Math.multiplyExact(2L, layout.fatSectors)
+        require(dataSectors > 0L && dataSectors / layout.sectorsPerCluster == layout.clusterCount) {
+            "FAT32 cluster count does not match the partition geometry."
+        }
         val lastClusterLba = Fat32FileAllocation.clusterToLba(layout, layout.clusterCount + 1L)
         require(Math.addExact(lastClusterLba, layout.sectorsPerCluster.toLong()) <= partitionEnd) {
             "FAT32 cluster geometry extends beyond the target partition."
