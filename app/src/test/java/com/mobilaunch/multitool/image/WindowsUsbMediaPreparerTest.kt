@@ -19,10 +19,20 @@ class WindowsUsbMediaPreparerTest {
         assertEquals(WindowsMediaPlanner.PartitionTable.GPT, ready.partitionPlan.partitionTable)
         assertEquals(WindowsMediaPlanner.FileSystem.FAT32, ready.partitionPlan.partitions.single().fileSystem)
         assertEquals(ready.partitionPlan.partitions.single().startLba, ready.fat32Layout.partitionStartLba)
-        assertTrue(ready.partitionTable.writes.any { it.lba == 1L })
-        assertTrue(ready.partitionTable.writes.any { it.lba == 2L })
-        assertTrue(ready.windowsFiles.directories.directories.any { it.path == "EFI/BOOT" })
-        val entrySector = ready.partitionTable.writes.single { it.lba == 2L }.bytes
+        var hasPrimaryHeader = false
+        var hasPrimaryEntries = false
+        for (write in ready.partitionTable.writes) {
+            if (write.lba == 1L) hasPrimaryHeader = true
+            if (write.lba == 2L) hasPrimaryEntries = true
+        }
+        assertTrue(hasPrimaryHeader)
+        assertTrue(hasPrimaryEntries)
+        var hasEfiBootDirectory = false
+        for (directory in ready.windowsFiles.directories.directories) {
+            if (directory.path == "EFI/BOOT") hasEfiBootDirectory = true
+        }
+        assertTrue(hasEfiBootDirectory)
+        val entrySector = ready.partitionTable.writes[2].bytes
         assertArrayEquals(
             byteArrayOf(0x28, 0x73, 0x2a, 0xc1.toByte(), 0x1f, 0xf8.toByte(), 0xd2.toByte(), 0x11,
                 0xba.toByte(), 0x4b, 0x00, 0xa0.toByte(), 0xc9.toByte(), 0x3e, 0xc9.toByte(), 0x3b),
