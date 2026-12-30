@@ -82,7 +82,7 @@ class WindowsIsoInspectorTest {
     }
 
     @Test fun detectsUdfVolumeDescriptorSequenceWithValidTags() {
-        val image = makeWindowsIso(1024L)
+        val image = makeWindowsIso(1024L).copyOf(300 * 2048)
         fun crc16(bytes: ByteArray, offset: Int, length: Int): Int {
             var crc = 0
             for (i in offset until offset + length) {
