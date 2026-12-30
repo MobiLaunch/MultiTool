@@ -48,7 +48,7 @@ class Fat32DirectoryTreePlannerTest {
     }
 
     @Test fun expandsRootDirectoryAndLinksItsAdditionalCluster() {
-        val (l, allocation) = allocate((1..140).map { "payload/file-$it.bin" to 0L })
+        val (l, allocation) = allocate((1..140).map { "file-$it.bin" to 0L })
         val plan = Fat32DirectoryTreePlanner.plan(l, allocation)
         val root = plan.directories.first()
         assertTrue(root.clusterNumbers.size >= 2)
