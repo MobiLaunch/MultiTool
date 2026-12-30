@@ -41,6 +41,7 @@ import com.mobilaunch.multitool.recovery.ChromeOsRecoveryCatalog
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryImage
 import com.mobilaunch.multitool.recovery.BrunchFramework
 import com.mobilaunch.multitool.recovery.BrunchArchivePreparer
+import com.mobilaunch.multitool.recovery.BrunchBundleExporter
 import com.mobilaunch.multitool.recovery.BrunchRelease
 import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
