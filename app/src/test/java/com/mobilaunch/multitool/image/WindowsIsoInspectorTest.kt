@@ -44,9 +44,13 @@ class WindowsIsoInspectorTest {
         val image = makeWindowsIso(0xffffffffL)
         val file = Files.createTempFile("multitool-large-wim", ".iso")
         try {
-            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.WRITE).use { channel ->
+                channel.write(ByteBuffer.wrap(image), 0L)
+                // Extend the sparse test ISO so the declared 0xffffffff-byte extent is in bounds.
+                channel.write(ByteBuffer.wrap(byteArrayOf(0)), 25L * 2048L + 0xffff_ffffL - 1L)
+            }
             FileChannel.open(file, StandardOpenOption.READ).use { channel ->
-                val report = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                val report = WindowsIsoInspector.inspect(channel, channel.size())
                 assertTrue(report.warnings.any { it.contains("32-bit file-size ceiling") })
             }
         } finally { Files.deleteIfExists(file) }
@@ -286,6 +290,11 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    private fun putBothEndian32(bytes: ByteArray, offset: Int, value: Long) {
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(offset, value.toInt())
+        ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN).putInt(offset + 4, value.toInt())
+    }
+
     private fun makeWindowsIso(installWimSize: Long, linuxOnly: Boolean = false, includeHybridMbr: Boolean = true): ByteArray {
         // The logical ISO is deliberately sparse on disk; the test payload is metadata-only.
         val bytes = ByteArray(40 * 2048)
@@ -298,9 +307,10 @@ class WindowsIsoInspectorTest {
         }
         val pvd = descriptor(16, 1)
         System.arraycopy("MULTITOOL_WIN".toByteArray(), 0, pvd, 40, 13)
-        // Root directory record: extent LBA 21, length 2048.
+        // Root directory record uses ISO9660 both-endian extent and length fields.
         pvd[156] = 34
-        ByteBuffer.wrap(pvd).order(ByteOrder.LITTLE_ENDIAN).putInt(158, 21).putInt(166, 2048)
+        putBothEndian32(pvd, 158, 21L)
+        putBothEndian32(pvd, 166, 2048L)
         System.arraycopy(pvd, 0, bytes, 16 * 2048, 2048)
         val boot = descriptor(17, 0)
         System.arraycopy("EL TORITO SPECIFICATION".toByteArray(), 0, boot, 7, 23)
@@ -324,7 +334,8 @@ class WindowsIsoInspectorTest {
             val length = 33 + name.size + if (name.size % 2 == 0) 1 else 0
             val r = ByteArray(length)
             r[0] = length.toByte()
-            ByteBuffer.wrap(r).order(ByteOrder.LITTLE_ENDIAN).putInt(2, extent).putInt(10, size.toInt())
+            putBothEndian32(r, 2, extent.toLong())
+            putBothEndian32(r, 10, size)
             r[25] = if (directory) 2 else 0
             r[32] = name.size.toByte()
             System.arraycopy(name, 0, r, 33, name.size)
@@ -347,7 +358,8 @@ class WindowsIsoInspectorTest {
             val length = 33 + n.size + if (n.size % 2 == 0) 1 else 0
             val r = ByteArray(length)
             r[0] = length.toByte()
-            ByteBuffer.wrap(r).order(ByteOrder.LITTLE_ENDIAN).putInt(2, extent).putInt(10, size.toInt())
+            putBothEndian32(r, 2, extent.toLong())
+            putBothEndian32(r, 10, size)
             r[32] = n.size.toByte()
             System.arraycopy(n, 0, r, 33, n.size)
             System.arraycopy(r, 0, sources, pos, r.size)
@@ -371,7 +383,8 @@ class WindowsIsoInspectorTest {
         val efiRoot = ByteArray(2048)
         val efiRec = ByteArray(33 + efiName.size + 1)
         efiRec[0] = efiRec.size.toByte()
-        ByteBuffer.wrap(efiRec).order(ByteOrder.LITTLE_ENDIAN).putInt(2, 26).putInt(10, 2048)
+        putBothEndian32(efiRec, 2, 26L)
+        putBothEndian32(efiRec, 10, 2048L)
         efiRec[25] = 2; efiRec[32] = efiName.size.toByte()
         System.arraycopy(efiName, 0, efiRec, 33, efiName.size)
         System.arraycopy(efiRec, 0, efiRoot, 0, efiRec.size)
@@ -379,7 +392,8 @@ class WindowsIsoInspectorTest {
         val efiBootDir = ByteArray(2048)
         val bootRec = ByteArray(33 + bootName.size + 1)
         bootRec[0] = bootRec.size.toByte()
-        ByteBuffer.wrap(bootRec).order(ByteOrder.LITTLE_ENDIAN).putInt(2, 27).putInt(10, 2048)
+        putBothEndian32(bootRec, 2, 27L)
+        putBothEndian32(bootRec, 10, 2048L)
         bootRec[25] = 2; bootRec[32] = bootName.size.toByte()
         System.arraycopy(bootName, 0, bootRec, 33, bootName.size)
         System.arraycopy(bootRec, 0, efiBootDir, 0, bootRec.size)
@@ -388,7 +402,8 @@ class WindowsIsoInspectorTest {
         val efiFileName = "BOOTX64.EFI;1".toByteArray()
         val efiFileRec = ByteArray(33 + efiFileName.size)
         efiFileRec[0] = efiFileRec.size.toByte()
-        ByteBuffer.wrap(efiFileRec).order(ByteOrder.LITTLE_ENDIAN).putInt(2, 28).putInt(10, 512)
+        putBothEndian32(efiFileRec, 2, 28L)
+        putBothEndian32(efiFileRec, 10, 512L)
         efiFileRec[32] = efiFileName.size.toByte()
         System.arraycopy(efiFileName, 0, efiFileRec, 33, efiFileName.size)
         System.arraycopy(efiFileRec, 0, bootFile, 0, efiFileRec.size)
