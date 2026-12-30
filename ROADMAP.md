@@ -9,7 +9,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #88 — PASS** (unit tests + debug APK build; Windows planner tracking update).\n- Latest implementation: [7965ec0](https://github.com/MobiLaunch/MultiTool/commit/7965ec0d556aa6bd785d6a595d1a175499e090c8) — corrected GPT backup-LBA test; CI run #90 in progress.\n- Partition-table implementation: [c37405c](https://github.com/MobiLaunch/MultiTool/commit/c37405c8da9082d327cfa8eac837bb1b174d19c7) — GPT/MBR serializer; CI run #89 in progress.
+- Latest verified CI: **Run #88 — PASS** (unit tests + debug APK build; Windows planner tracking update).\n- Latest implementation: [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340) — corrected GPT backup entry-array LBA expectation; CI pending.\n- Earlier serializer runs #89 and #90 failed on an incorrect test expectation for the 32-sector GPT entry array; implementation compiled successfully. A corrected assertion is now committed.
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.\n- Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
