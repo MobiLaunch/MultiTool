@@ -89,11 +89,38 @@ class MainActivity : ComponentActivity() {
             var inspectingImage by remember { mutableStateOf(false) }
             var devices by remember { mutableStateOf(usbManager.deviceList.values.toList()) }
             var selectedDeviceName by remember { mutableStateOf<String?>(null) }
+            var targetCapacity by remember { mutableStateOf<UsbMassStorageWriter.Capacity?>(null) }
+            var inspectingTarget by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
             var progress by remember { mutableStateOf(0f) }
             var isWriting by remember { mutableStateOf(false) }
             val cancelRequested = remember { AtomicBoolean(false) }
             var confirmFlash by remember { mutableStateOf(false) }
+
+            fun inspectTarget(device: UsbDevice, label: String) {
+                targetCapacity = null
+                inspectingTarget = true
+                status = "Checking USB media capacity and logical sector size…"
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val connection = usbManager.openDevice(device)
+                            ?: error("Android could not open the selected USB device.")
+                        val capacity = UsbMassStorageWriter(connection, device).use { it.capacity }
+                        runOnUiThread {
+                            targetCapacity = capacity
+                            inspectingTarget = false
+                            status = "Target ready · " + label + " · " + formatBytes(capacity.bytes) +
+                                " · " + capacity.blockSize + "-byte sectors"
+                        }
+                    } catch (t: Throwable) {
+                        runOnUiThread {
+                            targetCapacity = null
+                            inspectingTarget = false
+                            status = "Target inspection failed: " + (t.message ?: t.javaClass.simpleName)
+                        }
+                    }
+                }
+            }
             var recoveryImages by remember { mutableStateOf<List<ChromeOsRecoveryImage>>(emptyList()) }
             var recoverySearch by remember { mutableStateOf("") }
             var flexCatalog by remember { mutableStateOf(false) }
@@ -355,8 +382,12 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("2 · USB target", style = MaterialTheme.typography.titleLarge)
-                                    OutlinedButton(enabled = !isWriting, onClick = {
+                                    OutlinedButton(enabled = !isWriting && !inspectingTarget, onClick = {
                                         devices = usbManager.deviceList.values.toList()
+                                        if (selectedDeviceName !in devices.map { it.deviceName }) {
+                                            selectedDeviceName = null
+                                            targetCapacity = null
+                                        }
                                         status = if (devices.isEmpty()) "No USB devices detected. Connect a drive using an OTG adapter."
                                             else "Choose the USB mass-storage device to grant access."
                                     }) { Text("Refresh") }
@@ -372,16 +403,17 @@ class MainActivity : ComponentActivity() {
                                             " · ID " + device.deviceId
                                         OutlinedButton(
                                             modifier = Modifier.fillMaxWidth(),
-                                            enabled = !isWriting,
+                                            enabled = !isWriting && !inspectingTarget,
                                             onClick = {
+                                                targetCapacity = null
                                                 if (usbManager.hasPermission(device)) {
                                                     selectedDeviceName = device.deviceName
-                                                    status = "Target selected: " + label
+                                                    inspectTarget(device, label)
                                                 } else {
                                                     permissionCallback = { grantedDevice ->
                                                         if (grantedDevice != null) {
                                                             selectedDeviceName = grantedDevice.deviceName
-                                                            status = "USB access granted. Target selected: " + label
+                                                            inspectTarget(grantedDevice, label)
                                                         } else status = "USB permission was denied."
                                                     }
                                                     val request = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
@@ -399,6 +431,19 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                                if (inspectingTarget) Text("Reading target capacity…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                targetCapacity?.let { capacity ->
+                                    Text("Detected media · " + formatBytes(capacity.bytes) + " · " + capacity.blocks +
+                                        " sectors × " + capacity.blockSize + " bytes", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val selectedSize = imageSize
+                                    if (selectedSize != null && selectedSize > capacity.bytes) {
+                                        Text("Image is larger than this USB drive. Choose a larger target.", color = MaterialTheme.colorScheme.error)
+                                    } else if (selectedSize != null && selectedSize > 0L) {
+                                        Text("Capacity check passed · " + formatBytes(capacity.bytes - selectedSize) + " free after the image.",
+                                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
                         }
 
@@ -413,7 +458,9 @@ class MainActivity : ComponentActivity() {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         modifier = Modifier.weight(1f),
-                                        enabled = !isWriting && imageUri != null && (imageSize ?: 0L) > 0L && selectedDeviceName != null,
+                                        enabled = !isWriting && !inspectingTarget && imageUri != null && (imageSize ?: 0L) > 0L &&
+                                            selectedDeviceName != null && targetCapacity != null &&
+                                            (imageSize ?: Long.MAX_VALUE) <= (targetCapacity?.bytes ?: 0L),
                                         onClick = { confirmFlash = true }
                                     ) { Text("Flash USB drive") }
                                     if (isWriting) {
@@ -441,8 +488,9 @@ class MainActivity : ComponentActivity() {
                         title = { Text("Erase and flash USB drive?") },
                         text = {
                             Text("This permanently overwrites the selected USB device with " + imageName +
-                                " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") +
-                                "). Confirm that the target is the correct drive.")
+                                " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") + ").\n\n" +
+                                "Detected target capacity: " + (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") +
+                                ". Confirm that the target is the correct drive.")
                         },
                         confirmButton = {
                             Button(onClick = {
