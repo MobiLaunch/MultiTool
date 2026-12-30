@@ -15,20 +15,63 @@ object WindowsUsbMediaPreparer {
             val fat32MetadataWrites: List<PartitionTableImage.SectorWrite>,
             val windowsFiles: WindowsIsoMediaPreparer.Result.Ready,
             val warnings: List<String>,
-            private val sourceCatalog: Iso9660FileCatalog? = null
+            private val sourceCatalog: Iso9660FileCatalog? = null,
+            private val stagedSources: Map<String, StagedSource> = emptyMap()
         ) : Result() {
             /** Opens the exact source extent associated with a planned destination file. */
             fun openSource(file: WindowsFileCopyPlanner.PlannedFile): InputStream {
-                val catalog = requireNotNull(sourceCatalog) {
-                    "This plan was prepared from a file list only; an ISO catalog is required to open source streams."
-                }
                 val planned = windowsFiles.manifest.files.singleOrNull {
                     it.destinationPath.equals(file.destinationPath, true)
                 } ?: throw IllegalArgumentException("File is not part of this prepared Windows media plan.")
                 require(planned == file) { "Source file metadata differs from the prepared manifest." }
+                val staged = stagedSources[file.destinationPath.lowercase(java.util.Locale.ROOT)]
+                if (staged != null) {
+                    require(staged.sizeBytes == file.sizeBytes) {
+                        "Staged source metadata differs from the prepared manifest."
+                    }
+                    return staged.open()
+                }
+                val catalog = requireNotNull(sourceCatalog) {
+                    "This plan has no staged source for ${file.destinationPath} and no ISO catalog is available."
+                }
                 return catalog.open(planned.sourcePath)
             }
+
+            /** Attaches completed SWM streams. Every planned INSTALL*.SWM entry must match exactly. */
+            fun withStagedWimParts(parts: List<StagedSource>): Ready {
+                val expected = windowsFiles.manifest.files.filter {
+                    it.destinationPath.matches(Regex("(?i)^SOURCES/INSTALL([2-9]|[1-9][0-9]*)?\\.SWM$"))
+                }
+                require(expected.size >= 2) { "The prepared media manifest does not contain a split Windows install payload." }
+                val byPath = linkedMapOf<String, StagedSource>()
+                for (part in parts) {
+                    val normalized = WindowsFileCopyPlanner.normalizeWindowsPath(part.destinationPath)
+                        ?: throw IllegalArgumentException("Unsafe staged WIM part path: ${part.destinationPath}")
+                    val key = normalized.lowercase(java.util.Locale.ROOT)
+                    require(byPath.putIfAbsent(key, part.copy(destinationPath = normalized)) == null) {
+                        "Duplicate staged WIM part: $normalized"
+                    }
+                    require(part.sizeBytes > 0L && part.sizeBytes <= WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
+                        "Staged WIM part has an invalid FAT32-compatible size: $normalized"
+                    }
+                }
+                require(byPath.keys == expected.map { it.destinationPath.lowercase(java.util.Locale.ROOT) }.toSet()) {
+                    "Staged WIM sources must exactly match every INSTALL*.SWM entry in the prepared manifest."
+                }
+                for (file in expected) {
+                    require(byPath.getValue(file.destinationPath.lowercase(java.util.Locale.ROOT)).sizeBytes == file.sizeBytes) {
+                        "Staged WIM source size differs from the prepared manifest for ${file.destinationPath}."
+                    }
+                }
+                return copy(stagedSources = byPath)
+            }
         }
+
+        data class StagedSource(
+            val destinationPath: String,
+            val sizeBytes: Long,
+            val open: () -> InputStream
+        )
         data class RequiresWimSplit(val paths: List<String>) : Result()
         data class Rejected(val reason: String) : Result()
     }
