@@ -471,9 +471,10 @@ class MainActivity : ComponentActivity() {
                                                             input, out,
                                                             shouldCancel = { cancelRequested.get() },
                                                             onProgress = { done, total ->
-                                                            runOnUiThread {
-                                                                progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
-                                                                status = "Expanding sparse image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                                runOnUiThread {
+                                                                    progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
+                                                                    status = "Expanding sparse image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                                }
                                                             }
                                                         )
                                                     }
