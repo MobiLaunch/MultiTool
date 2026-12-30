@@ -129,7 +129,7 @@ internal object UdfVolumeInspector {
             if (fsdOffset > imageSize || fsdExtentLength > imageSize - fsdOffset) {
                 return Result(true, blockSize, partitionMapCount = maps.size)
             }
-            val fsd = readAt(channel, fsdOffset) ?: return Result(true, blockSize, partitionMapCount = maps.size)
+            val fsd = readAt(channel, fsdOffset, blockSize) ?: return Result(true, blockSize, partitionMapCount = maps.size)
             if (!validTag(fsd, 256) || u32(fsd, 12) != fsdBlock) {
                 return Result(true, blockSize, partitionMapCount = maps.size)
             }
@@ -162,7 +162,8 @@ internal object UdfVolumeInspector {
     /**
      * Walks a bounded Type-1 UDF file tree. Supports File Entry and Extended
      * File Entry records with short, long, or embedded allocation descriptors.
-     * Allocation-extent continuation and virtual/metadata partitions are rejected.
+     * Reads descriptor records using the volume's logical block size. Allocation-extent
+ * continuation and virtual/metadata partitions are not yet supported.
      */
     fun inspectFiles(channel: FileChannel, imageSize: Long, volume: Result): Map<String, Long> {
         val blockSize = volume.logicalBlockSize ?: return emptyMap()
@@ -179,7 +180,7 @@ internal object UdfVolumeInspector {
         while (queue.isNotEmpty() && descriptorsSeen < MAX_FILE_DESCRIPTORS) {
             val (parent, entryOffset, depth) = queue.removeFirst()
             if (depth > MAX_DIRECTORY_DEPTH || !visited.add(entryOffset)) continue
-            val entry = readAt(channel, entryOffset) ?: continue
+            val entry = readAt(channel, entryOffset, blockSize) ?: continue
             val tagId = u16(entry, 0)
             if ((tagId != 261 && tagId != 266) || !validTag(entry, tagId)) continue
             val icbFlags = u16(entry, 34)
@@ -244,7 +245,7 @@ internal object UdfVolumeInspector {
                             if ((characteristics and 0x02) != 0) {
                                 if (depth < MAX_DIRECTORY_DEPTH) queue.add(Triple(path, childOffset, depth + 1))
                             } else {
-                                val child = readAt(channel, childOffset)
+                                val child = readAt(channel, childOffset, blockSize)
                                 if (child != null) {
                                     val childTag = u16(child, 0)
                                     if ((childTag == 261 || childTag == 266) && validTag(child, childTag)) {
