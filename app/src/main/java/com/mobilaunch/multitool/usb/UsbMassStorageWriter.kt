@@ -7,7 +7,6 @@ import com.mobilaunch.multitool.image.Fat32FileDataWriter
 import com.mobilaunch.multitool.image.Fat32DirectoryTreePlanner
 import com.mobilaunch.multitool.image.Fat32DirectoryDataWriter
 import com.mobilaunch.multitool.image.Fat32FatTableWriter
-import com.mobilaunch.multitool.image.Fat32DirectoryTreePlanner
 import com.mobilaunch.multitool.image.Fat32DirectoryCommitter
 
 import android.hardware.usb.UsbConstants
