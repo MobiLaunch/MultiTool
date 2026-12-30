@@ -9,7 +9,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #86 — PASS** (unit tests + debug APK build; USB interruption cleanup).
+- Latest verified CI: **Run #88 — PASS** (unit tests + debug APK build; roadmap tracking update).
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.\n- Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
@@ -48,7 +48,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
 - [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Actual partition writing, formatting, WIM-aware splitting and file copy remain.
 - [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
-- [~] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks; writing the tables to USB is not implemented yet.
+- [~] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks.\n- [~] Serialize MBR and GPT structures (protective MBR, primary/backup GPT headers and entry arrays, mixed-endian GUIDs and CRC32); writing metadata to USB and read-back validation remain.
 - [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
 - [ ] Add a guided Windows workflow with architecture/version, target firmware mode, file-system choice, and explicit compatibility warnings.
 
@@ -138,4 +138,4 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | After planner CI passes: implement a safe partition-table writer with GPT/MBR serialization and read-back validation | Not started |
+| Next implementation | Write the serialized partition-table sectors to USB and read back/validate them before filesystem formatting | Not started |
