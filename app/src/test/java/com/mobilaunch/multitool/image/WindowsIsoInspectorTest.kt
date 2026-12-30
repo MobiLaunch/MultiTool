@@ -181,10 +181,11 @@ class WindowsIsoInspectorTest {
             d[4] = (0 until 16).filter { it != 4 }.sumOf { d[it].toInt() and 255 }.toByte()
             return d
         }
-        val rootData = fid("SOURCES", 3, true)
+        val rootData = fid("SOURCES", 3, true) + fid("INDIRECT.BIN", 4, false)
         fileEntry(272, 2, 4, rootData.size.toLong(), rootData, useContinuation = true)
         val sourceData = fid("INSTALL.WIM", 4, false, partitionReference = 1)
         fileEntry(273, 3, 4, sourceData.size.toLong(), sourceData)
+        fileEntry(277, 7, 5, 1234L, byteArrayOf())
         fileEntry(284, 4, 5, 5L * 1024L * 1024L * 1024L, byteArrayOf())
         val indirect = tag(259, 4)
         indirect[27] = 3
@@ -206,6 +207,7 @@ class WindowsIsoInspectorTest {
                  assertEquals(272L * 2048L, result.rootDirectoryOffset)
                  val files = UdfVolumeInspector.inspectFiles(channel, image.size.toLong(), result)
                  assertEquals(5L * 1024L * 1024L * 1024L, files["SOURCES/INSTALL.WIM"])
+                 assertEquals(1234L, files["INDIRECT.BIN"])
             }
         } finally { Files.deleteIfExists(file) }
     }
