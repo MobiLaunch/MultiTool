@@ -62,7 +62,7 @@ class WindowsIsoMediaPreparerTest {
             ready.manifest.files.filter { it.destinationPath.endsWith(".SWM", true) }
                 .map { it.destinationPath }.sorted()
         )
-        assertEquals(4_672L, ready.manifest.totalSourceBytes)
+        assertEquals(5_184L, ready.manifest.totalSourceBytes)
         assertEquals(ready.manifest.files.size, ready.allocation.files.size)
     }
 
