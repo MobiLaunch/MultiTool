@@ -117,6 +117,8 @@ class WindowsIsoInspectorTest {
                 val result = UdfVolumeInspector.inspect(channel, image.size.toLong())
                 assertTrue(result.detected)
                 assertEquals(2048, result.logicalBlockSize)
+                 assertEquals(1, result.partitionMapCount)
+                 assertEquals(271L * 2048L, result.fileSetDescriptorOffset)
             }
         } finally { Files.deleteIfExists(file) }
     }

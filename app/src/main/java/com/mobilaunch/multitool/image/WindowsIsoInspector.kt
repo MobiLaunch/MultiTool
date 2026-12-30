@@ -34,7 +34,7 @@ object WindowsIsoInspector {
         val volume = String(pvd, 40, 32, Charsets.US_ASCII).trim().trimEnd('\u0000')
         val warnings = mutableListOf<String>()
         val udf = UdfVolumeInspector.inspect(channel, imageSize)
-        if (udf.detected) warnings += "UDF volume descriptors detected (logical block size ${udf.logicalBlockSize} bytes). File-entry and allocation-descriptor traversal is not yet implemented; large install.wim sizing remains unverified."
+        if (udf.detected) warnings += if (udf.fileSetDescriptorOffset != null) "UDF volume descriptors and a bounded File Set Descriptor location were validated (logical block size ${udf.logicalBlockSize} bytes). Directory/file-entry and allocation-descriptor traversal is not yet implemented; large install.wim sizing remains unverified." else "UDF volume descriptors detected (logical block size ${udf.logicalBlockSize} bytes), but a supported Type 1 partition map and valid File Set Descriptor location were not established. Large install.wim sizing remains unverified."
         if (!terminated) warnings += "ISO volume descriptor terminator was not found in the inspected descriptor range."
         val catalogLba = bootRecord?.let { u32le(it, 71) }
         if (catalogLba == null) {
