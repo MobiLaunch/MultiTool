@@ -33,7 +33,7 @@ class SparseImageExpanderTest {
     }
 
     @Test fun rejectsRawChunkWithWrongPayloadLength() {
-        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3))))
+        val sparse = image(1, listOf(chunk(0xcac1, 1, byteArrayOf(1, 2, 3))))
         try {
             SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
             fail("Expected invalid RAW chunk rejection.")
