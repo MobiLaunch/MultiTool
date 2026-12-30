@@ -7,6 +7,12 @@ import java.io.InputStream
  * The returned plan includes GPT/ESP metadata, FAT32 geometry and the validated file allocation.
  */
 object WindowsUsbMediaPreparer {
+    data class StagedSource(
+        val destinationPath: String,
+        val sizeBytes: Long,
+        val open: () -> InputStream
+    )
+
     sealed class Result {
         data class Ready(
             val partitionPlan: WindowsMediaPlanner.Plan,
@@ -67,11 +73,6 @@ object WindowsUsbMediaPreparer {
             }
         }
 
-        data class StagedSource(
-            val destinationPath: String,
-            val sizeBytes: Long,
-            val open: () -> InputStream
-        )
         data class RequiresWimSplit(val paths: List<String>) : Result()
         data class Rejected(val reason: String) : Result()
     }
