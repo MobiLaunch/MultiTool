@@ -90,22 +90,30 @@ object WindowsIsoInspector {
             it.equals("EFI/BOOT/BOOTAA64.EFI", true) }
         val windowsSetup = bootWim && (installWim != null || installEsd != null) && (bootMgr || efiBoot)
         val payload = installWim ?: installEsd
+        val hybridMbr = hasHybridMbr(channel, imageSize)
         if (windowsSetup) {
-            if (isoInstallWim == 0xffffffffL && udfInstallWim == null) {
+            if (installWim != null && installWim > 0xffffffffL) {
+                warnings += "install.wim is larger than FAT32's 4 GiB per-file limit; a Windows media-preparation step must split it into valid .swm parts before FAT32 output."
+            } else if (isoInstallWim == 0xffffffffL && udfInstallWim == null) {
                 warnings += "install.wim reaches ISO9660's 32-bit file-size ceiling. UDF file metadata did not provide a verified 64-bit size; FAT32 splitting requirements remain unverified."
-            } else if (udfInstallWim != null && udfInstallWim > 0xffffffffL) {
-                warnings += "UDF reports a 64-bit install.wim size; FAT32 output will require splitting this payload."
+            }
+            if (installEsd != null && installEsd > 0xffffffffL) {
+                warnings += "install.esd is larger than FAT32's 4 GiB per-file limit; it must be converted or prepared using a FAT32-compatible Windows media workflow."
+            }
+            if (!hybridMbr) {
+                warnings += "This Windows ISO does not contain a validated hybrid USB MBR. Raw image writing alone may not create bootable Windows installation media; a partitioned FAT32/NTFS preparation workflow is required."
             }
             if (!efiBoot) warnings += "A standard x64/ARM64 EFI boot file was not found in the inspected ISO directory tree."
             if (!bootMgr) warnings += "BOOTMGR was not found in the inspected ISO directory tree."
             val sizeText = payload?.let { " · install payload " + formatBytes(it) } ?: ""
             return DiskImageInspector.Report(
                 "Windows ISO", true,
-                "Windows installation media detected · El Torito $platformName · volume '$volume'$sizeText.",
+                "Windows installation media detected · El Torito $platformName · " +
+                    (if (hybridMbr) "hybrid MBR present" else "non-hybrid ISO") +
+                    " · volume '$volume'$sizeText.",
                 emptyList(), warnings
             )
         }
-        val hybridMbr = hasHybridMbr(channel, imageSize)
         val linuxKernel = files.keys.any {
             it.equals("CASPER/VMLINUZ", true) || it.equals("LIVE/VMLINUZ", true) ||
                 it.equals("ARCH/BOOT/X86_64/VMLINUZ", true)

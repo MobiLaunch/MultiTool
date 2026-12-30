@@ -25,6 +25,21 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun warnsWhenWindowsIsoIsNotHybridUsbMedia() {
+        val image = makeWindowsIso(1024L, includeHybridMbr = false)
+        val file = Files.createTempFile("multitool-windows-nonhybrid", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                assertEquals("Windows ISO", report.format)
+                assertTrue(report.valid)
+                assertTrue(report.summary.contains("non-hybrid ISO"))
+                assertTrue(report.warnings.any { it.contains("Raw image writing alone") })
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
     @Test fun flagsIso9660FileSizeCeilingAsNeedingUdfInspection() {
         val image = makeWindowsIso(0xffffffffL)
         val file = Files.createTempFile("multitool-large-wim", ".iso")
@@ -208,6 +223,8 @@ class WindowsIsoInspectorTest {
                  val files = UdfVolumeInspector.inspectFiles(channel, image.size.toLong(), result)
                  assertEquals(5L * 1024L * 1024L * 1024L, files["SOURCES/INSTALL.WIM"])
                  assertEquals(1234L, files["INDIRECT.BIN"])
+                 val windowsReport = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                 assertTrue(windowsReport.warnings.any { it.contains("valid .swm parts") })
             }
 
             // Rebuild the LVD with a real Type-2 virtual partition map and
@@ -376,7 +393,7 @@ class WindowsIsoInspectorTest {
         System.arraycopy(efiFileName, 0, efiFileRec, 33, efiFileName.size)
         System.arraycopy(efiFileRec, 0, bootFile, 0, efiFileRec.size)
         System.arraycopy(bootFile, 0, bytes, 27 * 2048, 2048)
-        if (linuxOnly && includeHybridMbr) {
+        if (includeHybridMbr) {
             bytes[450] = 0x83.toByte()
             bytes[510] = 0x55
             bytes[511] = 0xaa.toByte()
