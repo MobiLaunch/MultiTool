@@ -41,7 +41,7 @@ object SparseImageExpander {
         require(maxOutputBytes > 0L) { "Expanded-image size limit must be positive." }
         val fixed = readExact(input, BASE_HEADER)
         val header = ByteBuffer.wrap(fixed).order(ByteOrder.LITTLE_ENDIAN)
-        require(header.int == MAGIC) { "Not an Android sparse image." }
+        require(header.int.toLong() == MAGIC) { "Not an Android sparse image." }
         val major = header.short.toInt() and 0xffff
         val minor = header.short.toInt() and 0xffff
         val fileHeaderSize = header.short.toInt() and 0xffff
@@ -50,7 +50,7 @@ object SparseImageExpander {
         val totalBlocks = header.int.toLong() and 0xffffffffL
         val totalChunks = header.int.toLong() and 0xffffffffL
         val imageChecksum = header.int.toLong() and 0xffffffffL
-        require(major == 1 && minor <= 0xffff) { "Unsupported Android sparse version $major.$minor." }
+        require(major == 1 && minor == 0) { "Unsupported Android sparse version $major.$minor." }
         require(fileHeaderSize in BASE_HEADER..4096) { "Invalid sparse file-header size." }
         require(chunkHeaderSize in BASE_CHUNK_HEADER..4096) { "Invalid sparse chunk-header size." }
         require(blockSize in 4..(1024L * 1024L) && blockSize % 4L == 0L) { "Invalid sparse block size." }
