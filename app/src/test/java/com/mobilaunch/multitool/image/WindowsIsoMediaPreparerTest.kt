@@ -6,7 +6,7 @@ import org.junit.Test
 class WindowsIsoMediaPreparerTest {
     private fun layout() = Fat32Formatter.Layout(
         partitionStartLba = 2048L,
-        partitionSectors = 1_048_348L,
+        partitionSectors = 1_048_352L,
         bytesPerSector = 512,
         sectorsPerCluster = 8,
         fatSectors = 1024L,
