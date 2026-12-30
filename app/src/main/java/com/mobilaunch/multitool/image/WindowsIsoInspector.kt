@@ -167,11 +167,13 @@ object WindowsIsoInspector {
         val diskSectors = imageSize / 512L
         for (index in 0 until 4) {
             val offset = 446 + index * 16
+            val bootFlag = mbr[offset].toInt() and 255
             val type = mbr[offset + 4].toInt() and 255
-            if (type == 0) continue
+            // A protective GPT entry alone is not evidence of an isohybrid layout.
+            if (type == 0 || type == 0xee || (bootFlag != 0 && bootFlag != 0x80)) continue
             val first = u32le(mbr, offset + 8)
             val count = u32le(mbr, offset + 12)
-            if (count > 0L && first < diskSectors && count <= diskSectors - first) return true
+            if (count > 0L && first > 0L && first < diskSectors && count <= diskSectors - first) return true
         }
         return false
     }

@@ -51,6 +51,36 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun warnsWhenLinuxIsoHasNoHybridMbr() {
+        val image = makeWindowsIso(1024L, linuxOnly = true, includeHybridMbr = false)
+        val file = Files.createTempFile("multitool-linux-nonhybrid", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertEquals("Linux ISO", report.format)
+                assertFalse(report.summary.contains("hybrid MBR present"))
+                assertTrue(report.warnings.any { it.contains("No valid hybrid MBR") })
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun doesNotTreatProtectiveGptMbrAsLinuxHybridMbr() {
+        val image = makeWindowsIso(1024L, linuxOnly = true, includeHybridMbr = false)
+        image[450] = 0xee.toByte()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(454, 1).putInt(458, image.size / 512 - 1)
+        val file = Files.createTempFile("multitool-linux-protective-mbr", ".iso")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertFalse(report.summary.contains("hybrid MBR present"))
+                assertTrue(report.warnings.any { it.contains("No valid hybrid MBR") })
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
     @Test fun rejectsCorruptElToritoCatalogChecksum() {
         val image = makeWindowsIso(1024L)
         image[20 * 2048 + 10] = (image[20 * 2048 + 10].toInt() xor 1).toByte()
@@ -65,7 +95,7 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
-    private fun makeWindowsIso(installWimSize: Long, linuxOnly: Boolean = false): ByteArray {
+    private fun makeWindowsIso(installWimSize: Long, linuxOnly: Boolean = false, includeHybridMbr: Boolean = true): ByteArray {
         // The logical ISO is deliberately sparse on disk; the test payload is metadata-only.
         val bytes = ByteArray(40 * 2048)
         fun descriptor(sector: Int, type: Int): ByteArray {
@@ -172,7 +202,7 @@ class WindowsIsoInspectorTest {
         System.arraycopy(efiFileName, 0, efiFileRec, 33, efiFileName.size)
         System.arraycopy(efiFileRec, 0, bootFile, 0, efiFileRec.size)
         System.arraycopy(bootFile, 0, bytes, 27 * 2048, 2048)
-        if (linuxOnly) {
+        if (linuxOnly && includeHybridMbr) {
             bytes[450] = 0x83.toByte()
             bytes[510] = 0x55
             bytes[511] = 0xaa.toByte()
