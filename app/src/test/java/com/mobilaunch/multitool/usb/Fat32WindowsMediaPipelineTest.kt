@@ -46,7 +46,7 @@ class Fat32WindowsMediaPipelineTest {
         assertEquals("commit", events.last())
         assertEquals(2, result.files.size)
         assertEquals(12L, result.sourceBytesWritten)
-        assertEquals(2, result.directoryCommit.directoriesWritten)
+        assertEquals(directories.directories.size, result.directoryCommit.directoriesWritten)
     }
 
     @Test fun rejectsManifestAllocationMismatchBeforeFormatting() {
@@ -95,4 +95,25 @@ class Fat32WindowsMediaPipelineTest {
         }
         assertFalse(committed)
     }
+    @Test fun rejectsOversizedWimBeforeFormatting() {
+        val oversized = WindowsFileCopyPlanner.plan(
+            listOf(WindowsFileCopyPlanner.SourceFile("sources/install.wim",
+                WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L)),
+            Long.MAX_VALUE, safetyReserveBytes = 0L
+        ) as WindowsFileCopyPlanner.Result.Ready
+        val allocation = Fat32FileAllocation.allocate(layout(), oversized.plan.files)
+        val directories = Fat32DirectoryTreePlanner.plan(layout(), allocation)
+        var formatted = false
+        assertThrows(IllegalArgumentException::class.java) {
+            Fat32WindowsMediaPipeline.execute(
+                layout(), emptyList(), oversized.plan, allocation, directories,
+                { ByteArrayInputStream(ByteArray(0)) },
+                { _, _, _, _ -> formatted = true; UsbMassStorageWriter.Fat32FormatResult(0, 0, 6) },
+                { _, _, _, _, _ -> error("Must not copy oversized WIM.") },
+                { _, _, _, _ -> error("Must not commit invalid WIM media.") }
+            )
+        }
+        assertFalse(formatted)
+    }
+
 }

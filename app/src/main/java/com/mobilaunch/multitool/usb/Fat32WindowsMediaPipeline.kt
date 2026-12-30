@@ -83,6 +83,12 @@ object Fat32WindowsMediaPipeline {
         require(manifest.files.size == allocation.files.size) {
             "Windows file manifest and FAT32 allocation contain different file counts."
         }
+        require(manifest.splitWimFiles.isEmpty()) {
+            "This Windows source requires WIM-aware splitting before FAT32 copying; byte-streaming the original install.wim is not safe."
+        }
+        require(manifest.files.all { it.sizeBytes <= WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES }) {
+            "A planned file exceeds FAT32's 4 GiB per-file limit."
+        }
         val chains = allocation.files.associateBy { it.path.lowercase(Locale.ROOT) }
         require(chains.size == allocation.files.size) { "FAT32 allocation contains duplicate paths." }
         for (file in manifest.files) {
