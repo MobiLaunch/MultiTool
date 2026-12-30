@@ -16,8 +16,13 @@ class Fat32DirectoryDataWriterTest {
   assertTrue(order.last()<3128L)
  }
  @Test fun cancellationStopsDirectoryWrites(){
-  val(l,p)=fixture();var calls=0
-  assertThrows(CancellationException::class.java){Fat32DirectoryDataWriter.write(l,p,{_,_,_,_->},{_,_,n->ByteArray(n)},shouldCancel={++calls>1})}
+  val(l,p)=fixture();var calls=0;var writes=0
+  val disk=mutableMapOf<Long,ByteArray>()
+  assertThrows(CancellationException::class.java){Fat32DirectoryDataWriter.write(l,p,
+   {a,n,b,_->writes++;repeat(n){disk[a+it]=b.copyOfRange(it*512,(it+1)*512)}},
+   {a,n,len->ByteArray(len).also{o->repeat(n){disk.getValue(a+it).copyInto(o,it*512)}}},
+   shouldCancel={++calls>1})}
+  assertEquals(1,writes)
  }
  @Test fun rejectsDirectoryClusterOutsidePartition(){
   val(l,p)=fixture();val bad=p.copy(directories=listOf(p.directories.first().copy(clusterLbas=listOf(l.partitionStartLba))))
