@@ -174,16 +174,16 @@ internal object UdfVolumeInspector {
     fun inspectFiles(channel: FileChannel, imageSize: Long, volume: Result): Map<String, Long> {
         val blockSize = volume.logicalBlockSize ?: return emptyMap()
         val rootOffset = volume.rootDirectoryOffset ?: return emptyMap()
-        val partitionStart = volume.partitionStart ?: return emptyMap()
-        val partitionLength = volume.partitionLength ?: return emptyMap()
-        val partitionReference = volume.rootPartitionReference ?: return emptyMap()
+        val rootPartitionStart = volume.partitionStart ?: return emptyMap()
+        val rootPartitionLength = volume.partitionLength ?: return emptyMap()
+        val rootPartitionReference = volume.rootPartitionReference ?: return emptyMap()
         val files = linkedMapOf<String, Long>()
         val partitionMappings = volume.partitionMappings.ifEmpty {
-            mapOf(partitionReference to PartitionLocation(partitionStart, partitionLength))
+            mapOf(rootPartitionReference to PartitionLocation(rootPartitionStart, rootPartitionLength))
         }
         val queue = ArrayDeque<Triple<String, Pair<Long, Int>, Int>>()
-        queue.add(Triple("", rootOffset to partitionReference, 0))
-        val visited = mutableSetOf<Long>()
+        queue.add(Triple("", rootOffset to rootPartitionReference, 0))
+        val visited = mutableSetOf<Pair<Long, Int>>()
         var descriptorsSeen = 0
 
         while (queue.isNotEmpty() && descriptorsSeen < MAX_FILE_DESCRIPTORS) {
@@ -191,15 +191,14 @@ internal object UdfVolumeInspector {
             val entryOffset = location.first
             val currentPartitionReference = location.second
             val currentPartition = partitionMappings[currentPartitionReference] ?: continue
-            if (depth > MAX_DIRECTORY_DEPTH || !visited.add(entryOffset)) continue
+            if (depth > MAX_DIRECTORY_DEPTH || !visited.add(entryOffset to currentPartitionReference)) continue
             val entry = resolveFileEntry(
                 channel, imageSize, entryOffset, blockSize, currentPartition.start,
                 currentPartition.length, currentPartitionReference
             ) ?: continue
             val tagId = u16(entry, 0)
             if ((tagId != 261 && tagId != 266) || !validTag(entry, tagId)) continue
-            val icbFlags = u16(entry, 34)
-            val allocationType = icbFlags and 0x7
+            val allocationType = u16(entry, 34) and 0x7
             val informationLength = u64(entry, 56) ?: continue
             val extended = tagId == 266
             val eaLength = u32(entry, if (extended) 208 else 168)
@@ -217,15 +216,14 @@ internal object UdfVolumeInspector {
                 }
                 0, 1 -> readAllocatedData(
                     channel, imageSize, entry, start.toInt(), allocationLength.toInt(),
-                    allocationType, blockSize, partitionStart, partitionLength,
+                    allocationType, blockSize, currentPartition.start, currentPartition.length,
                     currentPartitionReference, informationLength, partitionMappings
                 )
                 else -> null
             }
 
-            val fileType = entry[27].toInt() and 255
-            if (fileType != 4) {
-                if (parent.isNotEmpty() && informationLength >= 0L) files[parent] = informationLength
+            if ((entry[27].toInt() and 255) != 4) {
+                if (parent.isNotEmpty()) files[parent] = informationLength
                 continue
             }
             val directoryBytes = content ?: continue
@@ -234,7 +232,6 @@ internal object UdfVolumeInspector {
                 val remaining = directoryBytes.size - cursor
                 if (remaining < 38) break
                 if (directoryBytes.copyOfRange(cursor, remaining).all { it == 0.toByte() }) break
-                val recordLength = u16(directoryBytes, cursor + 10)
                 val identifierLength = directoryBytes[cursor + 19].toInt() and 255
                 val implementationLength = u16(directoryBytes, cursor + 36)
                 val rawLength = 38L + implementationLength + identifierLength
@@ -247,32 +244,30 @@ internal object UdfVolumeInspector {
                 val icbBlock = u32(record, 24)
                 val icbPartition = u16(record, 28)
                 val nameStart = 38 + implementationLength
-                val nameBytes = record.copyOfRange(nameStart, nameStart + identifierLength)
-                val name = decodeFileIdentifier(nameBytes)
-                if ((characteristics and 0x04) == 0 && name.isNotEmpty() &&
-                    (characteristics and 0x08) == 0 && icbExtent > 0L) {
-                    val childPartition = partitionMappings[icbPartition] ?: run {
-                        cursor += paddedLength.toInt()
-                        descriptorsSeen++
-                        continue
-                    }
-                    if (icbBlock < childPartition.length) {
+                val name = decodeFileIdentifier(record.copyOfRange(nameStart, nameStart + identifierLength))
+
+                if ((characteristics and 0x0c) == 0 && name.isNotEmpty() && icbExtent > 0L) {
+                    val childPartition = partitionMappings[icbPartition]
+                    if (childPartition != null && icbBlock < childPartition.length) {
                         val absoluteBlock = childPartition.start + icbBlock
                         if (absoluteBlock <= Long.MAX_VALUE / blockSize) {
                             val childOffset = absoluteBlock * blockSize
                             if (childOffset < imageSize && icbExtent <= imageSize - childOffset) {
                                 val path = if (parent.isEmpty()) name else "$parent/$name"
                                 if ((characteristics and 0x02) != 0) {
-                                    if (depth < MAX_DIRECTORY_DEPTH) queue.add(Triple(path, childOffset to icbPartition, depth + 1))
+                                    if (depth < MAX_DIRECTORY_DEPTH) {
+                                        queue.add(Triple(path, childOffset to icbPartition, depth + 1))
+                                    }
                                 } else {
                                     val child = resolveFileEntry(
                                         channel, imageSize, childOffset, blockSize, childPartition.start,
                                         childPartition.length, icbPartition
                                     )
-                                if (child != null) {
-                                    val childTag = u16(child, 0)
-                                    if ((childTag == 261 || childTag == 266) && validTag(child, childTag)) {
-                                        u64(child, 56)?.let { files[path] = it }
+                                    if (child != null) {
+                                        val childTag = u16(child, 0)
+                                        if ((childTag == 261 || childTag == 266) && validTag(child, childTag)) {
+                                            u64(child, 56)?.let { files[path] = it }
+                                        }
                                     }
                                 }
                             }
