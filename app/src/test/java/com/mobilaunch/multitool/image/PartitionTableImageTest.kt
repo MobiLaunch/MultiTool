@@ -25,7 +25,7 @@ class PartitionTableImageTest {
         val image = PartitionTableImage.build(plan(WindowsMediaPlanner.Firmware.UEFI, WindowsMediaPlanner.FileSystem.FAT32),
             UUID.fromString("00112233-4455-6677-8899-aabbccddeeff"),
             UUID.fromString("10213243-5465-7687-98a9-bacbdcedfe0f"))
-        assertEquals(listOf(0L,1L,2L,32735L,32767L), image.writes.map { it.lba })
+        assertEquals(listOf(0L,1L,2L,33_554_398L,33_554_431L), image.writes.map { it.lba })
         assertEquals(0xee, image.writes[0].bytes[450].toInt() and 0xff)
         assertEquals("EFI PART", String(image.writes[1].bytes,0,8,Charsets.US_ASCII))
         assertEquals("EFI PART", String(image.writes.last().bytes,0,8,Charsets.US_ASCII))
