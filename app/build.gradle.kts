@@ -43,10 +43,3 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// Keep concise diagnostics from JVM tests visible in CI when a regression occurs.
-tasks.withType<Test>().configureEach {
-    testLogging {
-        showStandardStreams = true
-        events("failed")
-    }
-}

@@ -81,7 +81,7 @@ object DiskImageInspector {
     private fun crc(data: ByteArray) = CRC32().apply { update(data) }.value
     private fun guid(data: ByteArray, offset: Int): String {
         val b = ByteBuffer.wrap(data, offset, 16).slice().order(ByteOrder.LITTLE_ENDIAN)
-        return String.format(Locale.ROOT, "%08x-%04x-%04x-%02x%02x-%02x%02x-%02x%02x%02x%02x",
+        return String.format(Locale.ROOT, "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
             b.int, b.short.toInt() and 65535, b.short.toInt() and 65535,
             data[offset + 8].toInt() and 255, data[offset + 9].toInt() and 255,
             data[offset + 10].toInt() and 255, data[offset + 11].toInt() and 255,
