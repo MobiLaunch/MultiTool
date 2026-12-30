@@ -33,7 +33,7 @@ object WindowsWimSplitManifest {
         }
 
         val originalMatches = sourceFiles.filter {
-            it.path.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
+            it.path.replace('\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
         }
         if (originalMatches.size != 1) {
             return Result.Rejected("The source manifest must contain exactly one SOURCES/INSTALL.WIM entry.")
@@ -89,11 +89,11 @@ object WindowsWimSplitManifest {
     }
 
     private fun partNumber(path: String): Int? {
-        val normalized = path.replace('\\\\', '/').trim('/')
+        val normalized = path.replace('\\', '/').trim('/')
         if (!normalized.startsWith("SOURCES/", true)) return null
         val name = normalized.substringAfterLast('/')
         if (name.equals("INSTALL.SWM", true)) return 1
-        val match = Regex("(?i)^INSTALL([2-9][0-9]*)\\\\.SWM$").matchEntire(name) ?: return null
+        val match = Regex("(?i)^INSTALL([2-9]|[1-9][0-9]+)\\.SWM$").matchEntire(name) ?: return null
         return match.groupValues[1].toIntOrNull()
     }
 }
