@@ -1,0 +1,136 @@
+# MultiTool completion roadmap
+
+This is the source-of-truth progress tracker for reaching a dependable, usable Android app that can prepare and write bootable/recovery media for the supported OS families. Update this file in the same commit as every implementation commit. A check mark means implemented and covered by automated tests where practical; it does **not** imply physical-device validation unless explicitly stated.
+
+## Status key
+- [x] Implemented in the repository (CI-tested unless noted).
+- [~] Partially implemented; remaining work is listed.
+- [ ] Not implemented yet.
+
+## Current checkpoint
+
+- Latest verified CI: **Run #81 — PASS** (unit tests + debug APK build).
+- Latest feature commit: [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) — inspect USB target capacity before flashing.
+- Physical USB/OTG validation: **not yet performed**.
+- “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
+
+## 1. Core USB and destructive-operation foundation
+
+- [x] Android USB-host discovery and permission request flow.
+- [x] USB Mass Storage Bulk-Only Transport (BOT) command path.
+- [x] SCSI capacity discovery and READ/WRITE(10)/(16), cache sync.
+- [x] Bounded streaming writes, sector alignment, and cancellation checks.
+- [x] Read-back SHA-256 verification.
+- [x] SCSI REQUEST SENSE diagnostics and BOT phase-error reporting.
+- [x] Pre-flash image inspection and GPT/MBR bounds/CRC validation.
+- [x] Read selected target capacity/sector size before enabling Flash; reject oversized images.
+- [ ] Revalidate the exact physical target identity and capacity immediately before the destructive write.
+- [ ] Handle USB detach/re-attach, permission revocation, transport timeouts, short transfers, and device resets without leaving the UI stuck.
+- [ ] Make cancellation and failure cleanup deterministic; sync/close safely and clearly mark partially written media unusable.
+- [ ] Add write-session state, elapsed time, throughput, stage-specific progress, and actionable recovery diagnostics.
+- [ ] Add physical-device validation for common USB-A/USB-C OTG adapters, flash drives, SSD enclosures, sector sizes, and large-capacity media.
+
+## 2. Image intake, validation, and storage
+
+- [x] SAF image selection and seekable file-descriptor inspection.
+- [x] Raw image, ISO9660/El Torito, GPT/MBR, UDF and Android sparse image inspection.
+- [x] Android sparse v1 RAW/FILL/DONT_CARE/CRC32 expansion with limits and cancellation.
+- [x] Bounded ISO directory traversal for Windows/Linux boot payload detection.
+- [ ] Add robust source fingerprinting (size + timestamps + digest where practical) so the selected image cannot silently change between inspection and write.
+- [ ] Add archive/image format support policy and safe streaming extraction for required formats (ZIP, gzip, xz and supported disk containers).
+- [ ] Add low-storage preflight, cache budgeting, cleanup after process death, and safe handling of Android storage permission loss.
+- [ ] Add checksum/signature metadata display and provenance warnings; distinguish integrity hashes from authenticated publisher signatures.
+- [ ] Expand malformed/truncated/hostile image test fixtures and fuzz/property tests for parsers.
+
+## 3. Windows installation USB
+
+- [~] Inspect Windows ISO9660/UDF layout, El Torito boot catalog, EFI/BIOS boot files, BOOT.WIM and INSTALL.WIM/ESD.
+- [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
+- [ ] Implement actual FAT32-compatible Windows media creation, including valid WIM/ESD splitting (e.g. tested wimlib integration) and preservation of setup/boot files.
+- [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
+- [ ] Implement GPT/MBR partition layout selection for UEFI and legacy BIOS targets, with alignment and partition-bound checks.
+- [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
+- [ ] Add a guided Windows workflow with architecture/version, target firmware mode, file-system choice, and explicit compatibility warnings.
+
+## 4. Linux installer and rescue media
+
+- [~] Detect common Linux boot-file layouts and whether an ISO has a valid hybrid MBR.
+- [ ] Support direct raw writing for validated hybrid ISOs and clearly explain when it is the correct method.
+- [ ] Add a separate file-copy/partition workflow for selected non-hybrid distributions where the bootloader/layout can be reproduced reliably.
+- [ ] Cover UEFI and legacy BIOS boot files, persistence only where the distribution supports a documented layout, and optional checksum verification.
+- [ ] Build a tested compatibility catalogue (major distributions, rescue tools, architecture, boot mode, raw-vs-extracted method).
+- [ ] Test representative Ubuntu/Debian/Fedora/Arch and rescue images; do not label an untested ISO as bootable.
+
+## 5. ChromeOS and ChromeOS Flex recovery
+
+- [x] Search official Google ChromeOS recovery catalog by model, manufacturer, board and version.
+- [x] Search ChromeOS Flex recovery catalog.
+- [x] Download recovery ZIP, extract the catalog-named image safely, and validate catalog size/SHA-1.
+- [x] Select the verified recovery image for the existing raw flash + read-back verification path.
+- [ ] Add stronger catalog refresh/cache/offline behavior and clear device-board matching warnings.
+- [ ] Test current ChromeOS and Flex recovery images end-to-end on physical USB media and target Chromebook hardware.
+
+## 6. Brunch (ChromeOS on compatible x86-64 PCs)
+
+- [x] Discover official Brunch release metadata and verify the published archive SHA-256.
+- [x] Inspect and extract the expected Brunch framework components safely.
+- [x] Export a checksummed framework bundle.
+- [x] Export a Linux build-kit ZIP containing recovery image, framework, manifest and a guarded helper that creates an image file.
+- [~] The app does **not** yet build a Brunch disk image itself or flash a completed Brunch image directly.
+- [ ] Decide and implement the supported build execution path: Android-compatible userspace builder where technically viable, or a reliable companion Linux build handoff with clear prerequisites.
+- [ ] Generate and validate the partitioned Brunch image, including ChromeOS/ROOTC/EFI layout and checksum manifest.
+- [ ] Add compatibility checks for supported Intel/AMD generations and recovery-board selection; keep unsupported hardware clearly blocked.
+- [ ] Add direct USB flash and read-back verification of a completed Brunch image.
+- [ ] Test the produced image on representative compatible x86-64 UEFI hardware.
+
+## 7. macOS recovery and installer media
+
+- [~] UDF inspection exists, but a complete macOS media creation workflow is not implemented.
+- [ ] Define supported inputs precisely: user-provided official macOS installer packages, supported restore images, or existing disk images. Do not assume arbitrary .dmg/.pkg/.ipsw files can be raw-flashed into a bootable installer.
+- [ ] Implement safe inspection of supported Apple image/package formats and identify Intel vs Apple-silicon restore/install workflows.
+- [ ] Implement a valid macOS installer-media path. Where Apple's createinstallmedia or host-only tooling is required, provide a companion Mac handoff instead of falsely claiming Android created a bootable installer.
+- [ ] Support supported recovery/restore image writing only when its format and target hardware requirements are validated.
+- [ ] Add checksums, source/provenance display, compatibility warnings and clear Apple hardware requirements.
+- [ ] Test supported workflows on actual Intel/T2 and Apple-silicon Mac hardware; document what cannot be created directly from Android.
+
+## 8. Hackintosh / OpenCore boot media
+
+- [~] The app currently advertises OpenCore EFI as a target, but a complete EFI builder/installer is not implemented.
+- [ ] Define user-supplied OpenCore payload workflow; do not bundle third-party kexts, firmware files or proprietary macOS installers without permission.
+- [ ] Create/format a standards-compliant EFI System Partition (FAT32) and safely install a supplied OpenCore EFI tree.
+- [ ] Validate OpenCore directory structure, required BOOTx64.efi/OpenCore.efi files, config.plist syntax and required drivers/kext references.
+- [ ] Add architecture/firmware mode checks (UEFI x64 first; document unsupported legacy/ARM paths).
+- [ ] Add optional config validation against a pinned compatible ocvalidate release and explain warnings without silently rewriting user configs.
+- [ ] Provide a separate workflow to combine a user-supplied macOS installer with OpenCore only where the installer media creation path is supported.
+- [ ] Test boot-menu visibility and OpenCore loading on a hardware compatibility matrix; never claim that generic EFI media guarantees macOS hardware compatibility.
+
+## 9. App experience and operational reliability
+
+- [~] Existing Compose workflow covers image selection, USB target selection, progress and destructive confirmation.
+- [ ] Split the large activity into testable UI, view-model, storage, catalog and writer components.
+- [ ] Add dedicated OS workflow cards/wizards with readiness checks and plain-language explanations.
+- [ ] Add operation history, persistent logs, shareable diagnostic reports and safe retry guidance.
+- [ ] Add download queue/progress, pause/cancel where safe, retry/backoff and resumable catalog downloads.
+- [ ] Add accessibility checks, large touch targets, screen-reader labels, dark/light themes and rotation/process-death handling.
+- [ ] Add privacy/security review for downloads, archive extraction, URI handling, temporary files and external helper execution.
+
+## 10. Release readiness
+
+- [ ] Complete automated unit/instrumentation coverage and CI APK build for every merge.
+- [ ] Add emulator tests for UI state, permissions, process recreation and failure handling.
+- [ ] Complete physical OTG write + verify test matrix on Android devices and USB media.
+- [ ] Complete per-OS media boot tests on real target hardware or supported VMs; record exact versions and limitations.
+- [ ] Add user-facing quick-start guides, supported-format matrix, troubleshooting and data-loss warnings.
+- [ ] Configure versioning, signing, release APK/AAB, reproducible build notes and release artifact retention.
+- [ ] Publish a first usable release only when every OS workflow marked “supported” has a verified creation/write path and documented limitations.
+
+## Commit tracking rule
+
+Every implementation commit must update the relevant checkboxes above in the **same commit**, add a dated entry below with the short SHA, summary, and CI result, and keep the “Current checkpoint” accurate. If a commit is awaiting CI, label it **CI pending** until tests and APK build complete. If a feature is only an exported helper or preparation bundle, keep its task partial rather than marking the OS workflow complete.
+
+## Commit log
+
+| Commit | Change | CI / validation |
+|---|---|---|
+| [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
+| Initial roadmap | Added this completion checklist and per-commit tracking rule | CI pending |
