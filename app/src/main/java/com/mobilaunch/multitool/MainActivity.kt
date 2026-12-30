@@ -40,12 +40,14 @@ import androidx.compose.ui.unit.dp
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryCatalog
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryImage
 import com.mobilaunch.multitool.recovery.BrunchFramework
+import com.mobilaunch.multitool.recovery.BrunchArchivePreparer
 import com.mobilaunch.multitool.recovery.BrunchRelease
 import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
@@ -92,6 +94,9 @@ class MainActivity : ComponentActivity() {
             var downloadingRecovery by remember { mutableStateOf(false) }
             var selectedBrunchProfile by remember { mutableStateOf(BrunchHardwareProfile.all.first()) }
             var brunchRelease by remember { mutableStateOf<BrunchRelease?>(null) }
+            var brunchArchive by remember { mutableStateOf<File?>(null) }
+            var preparedBrunchDirectory by remember { mutableStateOf<File?>(null) }
+            var preparingBrunch by remember { mutableStateOf(false) }
             var brunchStatus by remember { mutableStateOf("Select your PC processor family to find the matching Brunch recovery board.") }
             var brunchLoading by remember { mutableStateOf(false) }
             var downloadingBrunch by remember { mutableStateOf(false) }
@@ -228,6 +233,8 @@ class MainActivity : ComponentActivity() {
                                     Text("Official release · " + formatBytes(release.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     OutlinedButton(enabled = !downloadingBrunch && !brunchLoading, onClick = {
                                         downloadingBrunch = true
+                                        brunchArchive = null
+                                        preparedBrunchDirectory = null
                                         brunchStatus = "Downloading and SHA-256 verifying Brunch…"
                                         scope.launch(Dispatchers.IO) {
                                             try {
@@ -235,7 +242,8 @@ class MainActivity : ComponentActivity() {
                                                     runOnUiThread { brunchStatus = "Downloading Brunch · " + formatBytes(done) + if (total > 0) " of " + formatBytes(total) else "" }
                                                 }
                                                 runOnUiThread {
-                                                    brunchStatus = "Framework verified · " + archive.name + " · " + formatBytes(archive.length()) + ". Recovery image still required."
+                                                    brunchArchive = archive
+                                                    brunchStatus = "Framework verified · " + archive.name + " · " + formatBytes(archive.length()) + ". Inspect and prepare its four installer files next."
                                                     downloadingBrunch = false
                                                 }
                                             } catch (t: Throwable) {
@@ -243,6 +251,31 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }) { Text(if (downloadingBrunch) "Downloading…" else "Download & verify framework") }
+                                    brunchArchive?.let { archive ->
+                                        OutlinedButton(enabled = !preparingBrunch && !downloadingBrunch, onClick = {
+                                            preparingBrunch = true
+                                            brunchStatus = "Inspecting archive and safely extracting installer files…"
+                                            scope.launch(Dispatchers.IO) {
+                                                try {
+                                                    val prepared = BrunchArchivePreparer.prepare(archive, cacheDir, release.tag)
+                                                    runOnUiThread {
+                                                        preparedBrunchDirectory = prepared.directory
+                                                        brunchStatus = "Prepared and checked 4 files · " + formatBytes(prepared.totalBytes) + ". Recovery image still required."
+                                                        preparingBrunch = false
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    runOnUiThread {
+                                                        brunchStatus = "Framework preparation failed: " + (t.message ?: t.javaClass.simpleName)
+                                                        preparingBrunch = false
+                                                    }
+                                                }
+                                            }
+                                        }) { Text(if (preparingBrunch) "Preparing…" else "Inspect & prepare framework files") }
+                                    }
+                                    preparedBrunchDirectory?.let { directory ->
+                                        Text("Prepared folder: " + directory.name, style = MaterialTheme.typography.bodySmall)
+                                        Text("Contains chromeos-install.sh, efi_legacy.img, efi_secure.img and rootc.img.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                                 Text(brunchStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Brunch requires a compatible x86-64 UEFI PC and a Linux environment for its installer. It is not compatible with ARM Android devices or virtual machines. Preparing the framework does not create a bootable image or write a USB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
