@@ -81,6 +81,45 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun detectsUdfVolumeDescriptorSequenceWithValidTags() {
+        val image = makeWindowsIso(1024L)
+        fun crc16(bytes: ByteArray, offset: Int, length: Int): Int {
+            var crc = 0
+            for (i in offset until offset + length) {
+                crc = crc xor ((bytes[i].toInt() and 255) shl 8)
+                repeat(8) { crc = if ((crc and 0x8000) != 0) ((crc shl 1) xor 0x1021) and 0xffff else (crc shl 1) and 0xffff }
+            }
+            return crc
+        }
+        fun tag(id: Int, location: Int): ByteArray {
+            val d = ByteArray(2048)
+            val b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN)
+            b.putShort(0, id.toShort()).putShort(8, 0).putShort(10, 2032.toShort()).putInt(12, location)
+            b.putShort(8, crc16(d, 16, 2032).toShort())
+            d[4] = (0 until 16).filter { it != 4 }.sumOf { d[it].toInt() and 255 }.toByte()
+            return d
+        }
+        val anchor = tag(2, 256)
+        ByteBuffer.wrap(anchor).order(ByteOrder.LITTLE_ENDIAN).putInt(16, 2048).putInt(20, 257)
+        anchor[4] = (0 until 16).filter { it != 4 }.sumOf { anchor[it].toInt() and 255 }.toByte()
+        val lvd = tag(6, 257)
+        ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN).putInt(212, 2048)
+        ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(lvd, 16, 2032).toShort())
+        lvd[4] = (0 until 16).filter { it != 4 }.sumOf { lvd[it].toInt() and 255 }.toByte()
+        val file = Files.createTempFile("multitool-udf", ".iso")
+        try {
+            System.arraycopy(anchor, 0, image, 256 * 2048, 2048)
+            System.arraycopy(lvd, 0, image, 257 * 2048, 2048)
+            System.arraycopy(tag(8, 258), 0, image, 258 * 2048, 2048)
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val result = UdfVolumeInspector.inspect(channel, image.size.toLong())
+                assertTrue(result.detected)
+                assertEquals(2048, result.logicalBlockSize)
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
     @Test fun rejectsCorruptElToritoCatalogChecksum() {
         val image = makeWindowsIso(1024L)
         image[20 * 2048 + 10] = (image[20 * 2048 + 10].toInt() xor 1).toByte()

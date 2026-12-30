@@ -33,6 +33,8 @@ object WindowsIsoInspector {
         val pvd = primary ?: return generic("ISO9660 primary volume descriptor is missing.")
         val volume = String(pvd, 40, 32, Charsets.US_ASCII).trim().trimEnd('\u0000')
         val warnings = mutableListOf<String>()
+        val udf = UdfVolumeInspector.inspect(channel, imageSize)
+        if (udf.detected) warnings += "UDF volume descriptors detected (logical block size ${udf.logicalBlockSize} bytes). File-entry and allocation-descriptor traversal is not yet implemented; large install.wim sizing remains unverified."
         if (!terminated) warnings += "ISO volume descriptor terminator was not found in the inspected descriptor range."
         val catalogLba = bootRecord?.let { u32le(it, 71) }
         if (catalogLba == null) {
