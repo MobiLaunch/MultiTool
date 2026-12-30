@@ -9,12 +9,12 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #102 — PASS**. Run #105 compiled successfully but one FAT32 allocation test incorrectly expected an EOC marker for unallocated cluster 5; the assertion is removed in the current fix, CI pending.
+- Latest verified CI: **Run #106 — PASS** (105 unit tests + debug APK build).
 - Latest verified implementation: [e5c0119](https://github.com/MobiLaunch/MultiTool/commit/e5c011935d0cbd1a1129a14fb4738a3b42b1e527) — safe Windows file-manifest preflight; CI run [#102](https://github.com/MobiLaunch/MultiTool/actions/runs/52835832993) PASS.
-- Latest feature implementation: FAT32 contiguous cluster allocation and mirrored FAT-sector metadata generation; allocator now compiles. Run #105 exposed one incorrect test expectation for an unallocated cluster; corrected in the current commit, CI pending. File data streaming and directory records remain incomplete.
+- Latest feature implementation: FAT32 contiguous cluster allocation and mirrored FAT-sector metadata generation, plus bounded per-file data streaming with read-back verification. Commit awaiting CI; directory records/LFN and integration remain incomplete.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
-- Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
-- Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
+- Latest verified feature commit: [fe1a433](https://github.com/MobiLaunch/MultiTool/commit/fe1a433e9df1719ffa9c35b967d34e810f0f9b00) — correct FAT32 allocation test; CI run [#106](https://github.com/MobiLaunch/MultiTool/actions/runs/52837139345) PASS.
+- Latest implementation commit: bounded FAT32 file-data streaming and read-back verification; CI pending.
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -52,12 +52,12 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
 - [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Partition-table writing is implemented; FAT32 initialization, WIM-aware splitting and file copy remain.
 - [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
-- [~] Generate FAT32 BPB/boot sectors, FSInfo and backup copies, calculate FAT32 geometry, emit reserved FAT entries, and initialize both complete FAT copies plus the root-directory cluster through bounded USB writes with read-back checks. Windows file-manifest preflight is implemented; FAT directory/cluster allocation, streaming file writes, WIM transformation and physical OTG validation remain.
+- [~] Generate FAT32 BPB/boot sectors, FSInfo and backup copies, calculate FAT32 geometry, emit reserved FAT entries, and initialize both complete FAT copies plus the root-directory cluster through bounded USB writes with read-back checks. Windows file-manifest preflight, contiguous cluster allocation, mirrored FAT-sector updates, and bounded per-file streaming with byte-for-byte read-back are implemented. FAT directory/LFN records, orchestration, WIM transformation and physical OTG validation remain.
 - [x] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks.
 - [x] Serialize MBR and GPT structures and write sparse metadata sectors through USB BOT; commit backup GPT first, protective MBR last, flush, then read every metadata sector back for byte-for-byte verification. CI-tested; physical OTG validation remains.
 - [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
 - [ ] Add a guided Windows workflow with architecture/version, target firmware mode, file-system choice, and explicit compatibility warnings.
-- [~] Validate Windows file manifests before destination modification: normalize paths, block traversal/Windows device names, detect case-insensitive collisions and file/directory conflicts, enforce FAT32 file-size rules, flag oversized install.wim for WIM-aware splitting, reject oversized install.esd, and preflight capacity with a safety reserve. FAT32 cluster allocation and mirrored FAT-sector metadata generation are now implemented; file-data streaming, directory records, and WIM splitting remain.
+- [~] Validate Windows file manifests before destination modification: normalize paths, block traversal/Windows device names, detect case-insensitive collisions and file/directory conflicts, enforce FAT32 file-size rules, flag oversized install.wim for WIM-aware splitting, reject oversized install.esd, and preflight capacity with a safety reserve. FAT32 cluster allocation, mirrored FAT-sector metadata generation, and bounded per-file data streaming with read-back verification are implemented; directory records, orchestration, and WIM splitting remain.
 
 ## 4. Linux installer and rescue media
 
@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [fe1a433](https://github.com/MobiLaunch/MultiTool/commit/fe1a433e9df1719ffa9c35b967d34e810f0f9b00) | Correct FAT32 allocation test expectation; verified allocator and test suite | PASS — Android CI run [#106](https://github.com/MobiLaunch/MultiTool/actions/runs/52837139345) |
 | [d7252a9](https://github.com/MobiLaunch/MultiTool/commit/d7252a9eb2990c546bf9f3e944585ec237c916b1) | Fix FAT32 allocator's `PlannedFile.destinationPath` reference; allocator compiles, but CI exposed an invalid test expectation for cluster 5 | FAIL — Android CI run [#105](https://github.com/MobiLaunch/MultiTool/actions/runs/52836870037); test corrected in follow-up commit, CI pending |
 | [307362b](https://github.com/MobiLaunch/MultiTool/commit/307362bbea619b8c8f0b4e030e80e97218c60c67) | Correct FAT32 allocation chain test fixture; compile failure remained in allocator path reference | FAIL — Android CI run [#104](https://github.com/MobiLaunch/MultiTool/actions/runs/52836448513); fixed in follow-up commit (CI pending) |
 | [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6) | Correct large-LBA FAT32 initialization test expectation | PASS — Android CI run [#101](https://github.com/MobiLaunch/MultiTool/actions/runs/52835116289) |
@@ -156,4 +157,4 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | [d6e43e1](https://github.com/MobiLaunch/MultiTool/commit/d6e43e1b52b065d6367b2938729bd9a9d7a329b8) | Add FAT32 contiguous cluster allocation and mirrored FAT metadata; compile error at `file.path` | FAIL — Android CI run [#103](https://github.com/MobiLaunch/MultiTool/actions/runs/52836402234); corrected in follow-up commit, CI pending |
 | [83064f6](https://github.com/MobiLaunch/MultiTool/commit/83064f6f7adb5cd1d208696a29892d2deb6566e6) | Add bounded FAT32 USB initialization and read-back checks; run #100 exposed an incorrect large-LBA test expectation | FAILED — Android CI run [#100](https://github.com/MobiLaunch/MultiTool/actions/runs/52834229935); test expectation corrected in [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6), verified by run #101 |
-| Next implementation | Add bounded FAT32 data streaming into allocated clusters, then write directory entries/LFN records and integrate a real WIM-aware splitter | In progress |
+| Next implementation | Add FAT32 directory entries/LFN records and integrate file streaming with allocation/metadata commit; then implement a real WIM-aware splitter | In progress |

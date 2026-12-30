@@ -108,6 +108,40 @@ class UsbMassStorageWriter(
         val metadataSectorsVerified: Int
     )
 
+    data class Fat32FileWriteResult(
+        val sourceBytes: Long,
+        val deviceBytesVerified: Long,
+        val sourceSha256: String,
+        val deviceSha256: String
+    )
+
+    /** Streams one allocated file into its contiguous FAT32 clusters and verifies every byte. */
+    fun writeFat32File(
+        layout: Fat32Formatter.Layout,
+        file: Fat32FileAllocation.FileChain,
+        input: InputStream,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): Fat32FileWriteResult {
+        check(!closed) { "Writer is closed." }
+        require(layout.bytesPerSector == capacity.blockSize) {
+            "FAT32 sector size does not match the USB logical sector size."
+        }
+        val partitionEnd = Math.addExact(layout.partitionStartLba, layout.partitionSectors)
+        require(layout.partitionStartLba >= 0L && layout.partitionSectors > 0L &&
+            partitionEnd <= capacity.blocks) { "FAT32 partition exceeds USB capacity." }
+        return Fat32FileDataWriter.write(
+            layout = layout,
+            file = file,
+            input = input,
+            writeBlocks = ::writeBlocks,
+            readBlocks = ::readBlocks,
+            synchronize = ::synchronizeCache,
+            shouldCancel = shouldCancel,
+            onProgress = onProgress
+        )
+    }
+
     /**
      * Initializes a planned FAT32 volume using bounded USB transfers. Both FAT copies and
      * the root-directory cluster are zeroed and read back before boot metadata is committed.
