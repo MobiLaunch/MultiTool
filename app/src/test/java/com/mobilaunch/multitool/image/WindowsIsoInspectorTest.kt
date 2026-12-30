@@ -100,18 +100,32 @@ class WindowsIsoInspectorTest {
             return d
         }
         val anchor = tag(2, 256)
-        ByteBuffer.wrap(anchor).order(ByteOrder.LITTLE_ENDIAN).putInt(16, 2048).putInt(20, 257)
+        ByteBuffer.wrap(anchor).order(ByteOrder.LITTLE_ENDIAN).putInt(16, 3 * 2048).putInt(20, 257)
         ByteBuffer.wrap(anchor).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(anchor, 16, 2032).toShort())
         anchor[4] = (0 until 16).filter { it != 4 }.sumOf { anchor[it].toInt() and 255 }.toByte()
         val lvd = tag(6, 257)
-        ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN).putInt(212, 2048)
+        ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(212, 2048)
+            .putInt(248, 2048).putInt(252, 1).putShort(262, 0)
+            .putInt(264, 6).putInt(268, 1)
+        lvd[440] = 1
+        lvd[441] = 6
+        ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN).putShort(442, 1).putShort(444, 7)
         ByteBuffer.wrap(lvd).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(lvd, 16, 2032).toShort())
         lvd[4] = (0 until 16).filter { it != 4 }.sumOf { lvd[it].toInt() and 255 }.toByte()
         val file = Files.createTempFile("multitool-udf", ".iso")
         try {
             System.arraycopy(anchor, 0, image, 256 * 2048, 2048)
             System.arraycopy(lvd, 0, image, 257 * 2048, 2048)
-            System.arraycopy(tag(8, 258), 0, image, 258 * 2048, 2048)
+            val partition = tag(5, 258)
+        ByteBuffer.wrap(partition).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(22, 7).putInt(188, 270).putInt(192, 20)
+        ByteBuffer.wrap(partition).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(8, crc16(partition, 16, 2032).toShort())
+        partition[4] = (0 until 16).filter { it != 4 }.sumOf { partition[it].toInt() and 255 }.toByte()
+        System.arraycopy(partition, 0, image, 258 * 2048, 2048)
+        System.arraycopy(tag(8, 259), 0, image, 259 * 2048, 2048)
+        System.arraycopy(tag(256, 1), 0, image, 271 * 2048, 2048)
             Files.write(file, image)
             FileChannel.open(file, StandardOpenOption.READ).use { channel ->
                 val result = UdfVolumeInspector.inspect(channel, image.size.toLong())
