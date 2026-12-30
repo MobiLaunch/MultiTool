@@ -442,6 +442,17 @@ class MainActivity : ComponentActivity() {
                                 status = "Opening USB device…"
                                 scope.launch(Dispatchers.IO) {
                                     try {
+                                        val preflightInput = contentResolver.openInputStream(uri)
+                                            ?: error("Could not open the selected image for safety inspection.")
+                                        val preflight = preflightInput.use { DiskImageInspector.inspect(it, size) }
+                                        if (!preflight.valid && preflight.format != "Unknown") {
+                                            error("Flash blocked by image safety check: " + preflight.summary)
+                                        }
+                                        if (preflight.format == "Unknown") {
+                                            runOnUiThread { status = "Warning: image format is unknown; proceeding only after your confirmation." }
+                                        } else {
+                                            runOnUiThread { status = "Preflight passed · " + preflight.format + " · opening USB device…" }
+                                        }
                                         val device = usbManager.deviceList[targetName]
                                             ?: error("The selected USB device was disconnected.")
                                         check(usbManager.hasPermission(device)) { "USB permission expired. Select the drive again." }
