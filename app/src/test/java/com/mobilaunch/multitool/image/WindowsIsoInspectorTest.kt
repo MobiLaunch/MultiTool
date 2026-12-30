@@ -16,7 +16,7 @@ class WindowsIsoInspectorTest {
         try {
             Files.write(file, image)
             FileChannel.open(file, StandardOpenOption.READ).use { channel ->
-                val report = WindowsIsoInspector.inspect(channel, image.size.toLong())
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
                 assertEquals("Windows ISO", report.format)
                 assertTrue(report.valid)
                 assertTrue(report.summary.contains("Windows installation media"))
@@ -74,7 +74,7 @@ class WindowsIsoInspectorTest {
         System.arraycopy(descriptor(18, 255), 0, bytes, 18 * 2048, 2048)
         val catalog = ByteArray(2048)
         catalog[0] = 1
-        catalog[1] = 0
+        catalog[1] = 0xef.toByte()
         catalog[30] = 0x55
         catalog[31] = 0xaa.toByte()
         val sum = (0 until 16).filter { it != 14 }.sumOf { i -> (catalog[i * 2].toInt() and 255) + ((catalog[i * 2 + 1].toInt() and 255) shl 8) }
