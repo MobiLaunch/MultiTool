@@ -12,7 +12,7 @@ object DiskImageInspector {
     private const val SECTOR = 512
     private const val MAX_BYTES = 16 * 1024 * 1024
     data class Partition(val index: Int, val typeGuid: String, val name: String, val firstLba: Long, val lastLba: Long, val type: String)
-    data class Report(val format: String, val valid: Boolean, val summary: String, val partitions: List<Partition>, val warnings: List<String>)
+    data class Report(val format: String, val valid: Boolean, val summary: String, val partitions: List<Partition>, val warnings: List<String>, val rawUsbCompatible: Boolean? = null)
 
     fun inspect(input: InputStream, imageSize: Long): Report {
         require(imageSize >= SECTOR) { "Image is too small to contain a partition table." }

@@ -66,6 +66,7 @@ class WindowsIsoInspectorTest {
                 assertEquals("Linux ISO", report.format)
                 assertTrue(report.valid)
                 assertTrue(report.summary.contains("hybrid MBR present"))
+                assertEquals(true, report.rawUsbCompatible)
             }
         } finally { Files.deleteIfExists(file) }
     }
@@ -79,6 +80,7 @@ class WindowsIsoInspectorTest {
                 val report = DiskImageInspector.inspect(channel, image.size.toLong())
                 assertEquals("Linux ISO", report.format)
                 assertFalse(report.summary.contains("hybrid MBR present"))
+                assertEquals(false, report.rawUsbCompatible)
                 assertTrue(report.warnings.any { it.contains("No valid hybrid MBR") })
             }
         } finally { Files.deleteIfExists(file) }

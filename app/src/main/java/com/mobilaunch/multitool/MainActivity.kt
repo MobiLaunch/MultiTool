@@ -582,6 +582,10 @@ class MainActivity : ComponentActivity() {
                                             expandedSparseFile?.delete()
                                             error("Flash blocked by image safety check: " + preflight.summary)
                                         }
+                                        if (preflight.format == "Linux ISO" && preflight.rawUsbCompatible != true) {
+                                            expandedSparseFile?.delete()
+                                            error("Raw USB writing is blocked: this Linux ISO has no validated hybrid MBR. El Torito optical boot files alone do not establish USB bootability. Use a hybrid USB image or wait for the dedicated partitioned Linux media workflow.")
+                                        }
                                         if (preflight.format == "Unknown") {
                                             runOnUiThread { status = "Warning: image format is unknown; proceeding only after your confirmation." }
                                         } else {

@@ -132,7 +132,7 @@ object WindowsIsoInspector {
             return DiskImageInspector.Report(
                 "Linux ISO", true,
                 "Linux boot files detected · El Torito $platformName · $hybridText · volume '$volume'.",
-                emptyList(), warnings
+                emptyList(), warnings, rawUsbCompatible = hybridMbr
             )
         }
         return DiskImageInspector.Report(
