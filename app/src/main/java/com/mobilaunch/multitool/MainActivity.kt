@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
             var confirmFlash by remember { mutableStateOf(false) }
             var recoveryImages by remember { mutableStateOf<List<ChromeOsRecoveryImage>>(emptyList()) }
             var recoverySearch by remember { mutableStateOf("") }
+            var flexCatalog by remember { mutableStateOf(false) }
             var recoveryStatus by remember { mutableStateOf("Official Google recovery images can be searched and downloaded here.") }
             var catalogLoading by remember { mutableStateOf(false) }
             var downloadingRecovery by remember { mutableStateOf(false) }
@@ -125,16 +126,21 @@ class MainActivity : ComponentActivity() {
 
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("ChromeOS recovery catalog", style = MaterialTheme.typography.titleLarge)
-                                Text("Browse official Google recovery images by Chromebook model, board, or manufacturer. Downloads are checked against Google's published size and SHA-1 before use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                OutlinedTextField(value = recoverySearch, onValueChange = { recoverySearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search model, manufacturer, or board") })
+                                Text(if (flexCatalog) "ChromeOS Flex recovery catalog" else "ChromeOS recovery catalog", style = MaterialTheme.typography.titleLarge)
+                                Text(if (flexCatalog) "Browse Google's ChromeOS Flex installer images. Downloads are checked against the published size and SHA-1 before use." else "Browse official Chromebook recovery images by model, board, or manufacturer. Downloads are checked against Google's published size and SHA-1 before use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = { flexCatalog = false; recoveryImages = emptyList(); recoveryStatus = "Chromebook recovery catalog selected." }) { Text("ChromeOS") }
+                                    OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = { flexCatalog = true; recoveryImages = emptyList(); recoveryStatus = "ChromeOS Flex catalog selected." }) { Text("ChromeOS Flex") }
+                                }
+                                OutlinedTextField(value = recoverySearch, onValueChange = { recoverySearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (flexCatalog) "Search Flex version or board" else "Search model, manufacturer, or board") })
                                 OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
                                     catalogLoading = true
-                                    recoveryStatus = "Loading Google's official recovery catalog…"
+                                    recoveryStatus = if (flexCatalog) "Loading Google's ChromeOS Flex catalog…" else "Loading Google's Chromebook recovery catalog…"
+                                    val loadFlex = flexCatalog
                                     scope.launch(Dispatchers.IO) {
                                         try {
-                                            val result = ChromeOsRecoveryCatalog.fetch()
-                                            runOnUiThread { recoveryImages = result; recoveryStatus = "Loaded " + result.size + " recovery entries from Google."; catalogLoading = false }
+                                            val result = if (loadFlex) ChromeOsRecoveryCatalog.fetchFlex() else ChromeOsRecoveryCatalog.fetch()
+                                            runOnUiThread { recoveryImages = result; recoveryStatus = "Loaded " + result.size + (if (loadFlex) " ChromeOS Flex entries from Google." else " Chromebook recovery entries from Google."); catalogLoading = false }
                                         } catch (t: Throwable) {
                                             runOnUiThread { recoveryStatus = "Catalog unavailable: " + (t.message ?: "network error"); catalogLoading = false }
                                         }

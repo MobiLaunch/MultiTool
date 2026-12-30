@@ -27,10 +27,14 @@ data class ChromeOsRecoveryImage(
 )
 
 object ChromeOsRecoveryCatalog {
-    private const val CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/recovery2.json"
+    private const val CHROMEOS_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/recovery2.json"
+    private const val FLEX_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/cloudready_recovery2.json"
 
-    fun fetch(): List<ChromeOsRecoveryImage> {
-        val connection = (URL(CATALOG_URL).openConnection() as HttpURLConnection).apply {
+    fun fetch(): List<ChromeOsRecoveryImage> = fetchCatalog(CHROMEOS_CATALOG_URL)
+    fun fetchFlex(): List<ChromeOsRecoveryImage> = fetchCatalog(FLEX_CATALOG_URL)
+
+    private fun fetchCatalog(catalogUrl: String): List<ChromeOsRecoveryImage> {
+        val connection = (URL(catalogUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 30_000
             requestMethod = "GET"
@@ -83,17 +87,18 @@ object ChromeOsRecoveryCatalog {
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): File {
         val parsed = URL(image.downloadUrl)
-        require(parsed.protocol == "https" && parsed.host == "dl.google.com") {
+        require(isAllowedDownloadUrl(image.downloadUrl)) {
             "Recovery image URL is not an approved Google download host."
         }
         val archive = File.createTempFile("chromeos-recovery-", ".zip", cacheDir)
         val safeName = File(image.fileName).name.takeIf { it.isNotBlank() } ?: "chromeos-recovery.bin"
         val extracted = File(cacheDir, safeName)
+        extracted.delete()
         try {
             val connection = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "MultiTool-Android")
             }
             try {
@@ -125,12 +130,20 @@ object ChromeOsRecoveryCatalog {
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (!entry.isDirectory && (entry.name.endsWith(".bin", true) || entry.name == image.fileName)) {
+                    val entryName = File(entry.name).name
+                    val exactMatch = image.fileName.isNotBlank() && entryName.equals(File(image.fileName).name, true)
+                    val isImage = !entry.isDirectory && (exactMatch || (image.fileName.isBlank() && entryName.endsWith(".bin", true)))
+                    if (isImage) {
                         FileOutputStream(extracted).use { output ->
                             val buffer = ByteArray(1024 * 1024)
+                            var extractedBytes = 0L
                             while (true) {
                                 val count = zip.read(buffer)
                                 if (count < 0) break
+                                extractedBytes += count
+                                if (image.imageSize > 0) check(extractedBytes <= image.imageSize) {
+                                    "Archive image exceeds the expected catalog size."
+                                }
                                 output.write(buffer, 0, count)
                             }
                         }
@@ -168,5 +181,14 @@ object ChromeOsRecoveryCatalog {
         } finally {
             archive.delete()
         }
+    }
+
+    internal fun isAllowedDownloadUrl(value: String): Boolean = try {
+        val url = URL(value)
+        url.protocol.equals("https", ignoreCase = true) &&
+            url.host.equals("dl.google.com", ignoreCase = true) &&
+            url.userInfo == null
+    } catch (_: Exception) {
+        false
     }
 }
