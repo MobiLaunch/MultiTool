@@ -32,7 +32,7 @@ object BrunchArchivePreparer {
                     entries++
                     check(entries <= MAX_ENTRIES) { "Brunch archive contains too many entries." }
                     val name = entry.name
-                    if (name !in requiredFiles) { tar.closeEntry(); continue }
+                    if (name !in requiredFiles) continue
                     check(!extracted.containsKey(name)) { "Brunch archive contains a duplicate $name entry." }
                     check(entry.isFile && !entry.isSymbolicLink && !entry.isLink) { "Brunch archive contains a non-regular $name entry." }
                     check(entry.size > 0 && entry.size <= (requiredFiles[name] ?: 0L)) { "Brunch archive contains an invalid size for $name." }
@@ -52,7 +52,6 @@ object BrunchArchivePreparer {
                     }
                     totalBytes += entry.size
                     extracted[name] = target
-                    tar.closeEntry()
                 }
             }
             val missing = requiredFiles.keys - extracted.keys
