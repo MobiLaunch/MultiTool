@@ -135,11 +135,37 @@ class UsbMassStorageWriter(
 
     private fun readCapacity(): Capacity {
         val data = command(byteArrayOf(0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0), 8, true)
+        parseReadCapacity10(data)?.let { return it }
+
+        // READ CAPACITY(10) reports 0xffffffff when the medium exceeds its LBA range.
+        // Fall back to READ CAPACITY(16), service action 0x10, for large media.
+        val cdb = ByteArray(16).also {
+            it[0] = 0x9e.toByte()
+            it[1] = 0x10
+            putInt(it, 10, 32)
+        }
+        val extended = command(cdb, 32, true)
+        return parseReadCapacity16(extended)
+    }
+
+    internal fun parseReadCapacity10(data: ByteArray): Capacity? {
+        require(data.size >= 8) { "READ CAPACITY(10) response is truncated." }
         val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
         val lastLba = bb.int.toLong() and 0xffff_ffffL
+        if (lastLba == 0xffff_ffffL) return null
         val blockSize = bb.int
         require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
-        return Capacity(lastLba + 1, blockSize)
+        return Capacity(Math.addExact(lastLba, 1L), blockSize)
+    }
+
+    internal fun parseReadCapacity16(data: ByteArray): Capacity {
+        require(data.size >= 12) { "READ CAPACITY(16) response is truncated." }
+        val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
+        val lastLba = bb.long
+        require(lastLba >= 0L) { "USB capacity exceeds the supported address range." }
+        val blockSize = bb.getInt(8)
+        require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
+        return Capacity(Math.addExact(lastLba, 1L), blockSize)
     }
 
     private fun writeBlocks(lba: Long, blocks: Int, data: ByteArray, length: Int) {
