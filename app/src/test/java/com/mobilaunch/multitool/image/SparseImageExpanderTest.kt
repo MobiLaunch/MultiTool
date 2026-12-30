@@ -14,12 +14,7 @@ class SparseImageExpanderTest {
         val crc = CRC32().apply { update(expected) }.value.toInt()
         val sparse = image(
             totalBlocks = 3,
-            chunks = listOf(
-                raw(byteArrayOf(1, 2, 3, 4)),
-                fill(1, byteArrayOf(0x5a, 0x5a, 0x5a, 0x5a)),
-                dontCare(1),
-                crcChunk(crc)
-            ),
+            chunks = listOf(raw(byteArrayOf(1, 2, 3, 4)), fill(1, byteArrayOf(0x5a, 0x5a, 0x5a, 0x5a)), dontCare(1), crcChunk(crc)),
             checksum = crc
         )
         val output = ByteArrayOutputStream()
@@ -33,12 +28,9 @@ class SparseImageExpanderTest {
     }
 
     @Test fun cancellationBeforeExpansionWritesNoOutput() {
-        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4))))
         val output = ByteArrayOutputStream()
         try {
-            SparseImageExpander.expand(
-                ByteArrayInputStream(sparse), output, shouldCancel = { true }
-            )
+            SparseImageExpander.expand(ByteArrayInputStream(image(1, listOf(raw(byteArrayOf(1, 2, 3, 4))))), output, shouldCancel = { true })
             fail("Expected cancellation.")
         } catch (expected: java.util.concurrent.CancellationException) {
             assertTrue(expected.message!!.contains("cancelled"))
@@ -47,18 +39,11 @@ class SparseImageExpanderTest {
     }
 
     @Test fun cancellationBetweenChunksStopsFurtherExpansion() {
-        val sparse = image(
-            2,
-            listOf(raw(byteArrayOf(1, 2, 3, 4)), raw(byteArrayOf(5, 6, 7, 8)))
-        )
+        val sparse = image(2, listOf(raw(byteArrayOf(1, 2, 3, 4)), raw(byteArrayOf(5, 6, 7, 8))))
         val output = ByteArrayOutputStream()
         var cancel = false
         try {
-            SparseImageExpander.expand(
-                ByteArrayInputStream(sparse), output,
-                shouldCancel = { cancel },
-                onProgress = { _, _ -> cancel = true }
-            )
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), output, shouldCancel = { cancel }, onProgress = { _, _ -> cancel = true })
             fail("Expected cancellation after the first chunk.")
         } catch (expected: java.util.concurrent.CancellationException) {
             assertEquals(byteArrayOf(1, 2, 3, 4).toList(), output.toByteArray().toList())
@@ -97,12 +82,65 @@ class SparseImageExpanderTest {
         } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("configured limit")) }
     }
 
+    @Test fun rejectsCrcCheckpointMismatch() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4)), crcChunk(0x12345678)))
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected CRC checkpoint rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("CRC32 chunk")) }
+    }
+
+    @Test fun rejectsUnexpectedTrailingBytes() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4)))) + byteArrayOf(0x7f)
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected trailing-data rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("trailing")) }
+    }
+
+    @Test fun rejectsUnknownChunkType() {
+        val sparse = image(1, listOf(chunk(0xcaff, 1, byteArrayOf(1, 2, 3, 4))))
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected unknown chunk rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("Unsupported sparse chunk")) }
+    }
+
+    @Test fun rejectsChunkThatExceedsDeclaredExpandedBlocks() {
+        val sparse = image(1, listOf(raw(ByteArray(8))))
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected chunk bounds rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("exceeds expanded image bounds")) }
+    }
+
+    @Test fun rejectsUnsupportedMinorVersion() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4))))
+        ByteBuffer.wrap(sparse).order(ByteOrder.LITTLE_ENDIAN).putShort(6, 1)
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected unsupported version rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("Unsupported Android sparse version")) }
+    }
+
+    @Test fun cancellationInterruptsLargeRawChunkBetweenBoundedReads() {
+        val payload = ByteArray(256 * 1024) { (it and 0xff).toByte() }
+        val sparse = image(payload.size / 4, listOf(raw(payload)))
+        val output = ByteArrayOutputStream()
+        var checks = 0
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), output, shouldCancel = { ++checks > 5 })
+            fail("Expected cancellation during RAW streaming.")
+        } catch (expected: java.util.concurrent.CancellationException) {
+            assertEquals(128 * 1024, output.size())
+        }
+    }
+
     private fun image(totalBlocks: Int, chunks: List<ByteArray>, checksum: Int = 0): ByteArray {
         val out = ByteArrayOutputStream()
         val h = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN)
-        h.putInt(0xed26ff3a.toInt()).putShort(1).putShort(0)
-            .putShort(28).putShort(12).putInt(4).putInt(totalBlocks)
-            .putInt(chunks.size).putInt(checksum)
+        h.putInt(0xed26ff3a.toInt()).putShort(1).putShort(0).putShort(28).putShort(12)
+            .putInt(4).putInt(totalBlocks).putInt(chunks.size).putInt(checksum)
         out.write(h.array())
         chunks.forEach { out.write(it) }
         return out.toByteArray()
