@@ -12,12 +12,19 @@ internal object UdfVolumeInspector {
     private const val SECTOR = 2048
     private const val MAX_SEQUENCE_BYTES = 1024 * 1024
     private const val MAX_PARTITION_MAPS = 64
+    private const val MAX_DIRECTORY_BYTES = 64 * 1024 * 1024
+    private const val MAX_FILE_DESCRIPTORS = 16384
+    private const val MAX_DIRECTORY_DEPTH = 12
 
     data class Result(
         val detected: Boolean,
         val logicalBlockSize: Int? = null,
         val fileSetDescriptorOffset: Long? = null,
-        val partitionMapCount: Int = 0
+        val partitionMapCount: Int = 0,
+        val rootDirectoryOffset: Long? = null,
+        val partitionStart: Long? = null,
+        val partitionLength: Long? = null,
+        val rootPartitionReference: Int? = null
     )
 
     private data class Partition(val start: Long, val length: Long)
@@ -126,9 +133,188 @@ internal object UdfVolumeInspector {
             if (!validTag(fsd, 256) || u32(fsd, 12) != fsdBlock) {
                 return Result(true, blockSize, partitionMapCount = maps.size)
             }
-            return Result(true, blockSize, fsdOffset, maps.size)
+            val rootExtentLength = u32(fsd, 400)
+            val rootBlock = u32(fsd, 404)
+            val rootPartitionReference = u16(fsd, 408)
+            if (rootExtentLength < 512L || rootPartitionReference !in maps.indices) {
+                return Result(true, blockSize, fsdOffset, maps.size)
+            }
+            val rootMap = maps[rootPartitionReference]
+            if (rootMap.volumeSequence != 1) return Result(true, blockSize, fsdOffset, maps.size)
+            val rootPartition = partitions[rootMap.partitionNumber]
+                ?: return Result(true, blockSize, fsdOffset, maps.size)
+            if (rootBlock >= rootPartition.length || rootExtentLength > (rootPartition.length - rootBlock) * blockSizeLong) {
+                return Result(true, blockSize, fsdOffset, maps.size)
+            }
+            val rootAbsoluteBlock = rootPartition.start + rootBlock
+            if (rootAbsoluteBlock > Long.MAX_VALUE / blockSizeLong) return Result(true, blockSize, fsdOffset, maps.size)
+            val rootOffset = rootAbsoluteBlock * blockSizeLong
+            if (rootOffset > imageSize || rootExtentLength > imageSize - rootOffset) {
+                return Result(true, blockSize, fsdOffset, maps.size)
+            }
+            return Result(true, blockSize, fsdOffset, maps.size, rootOffset,
+                rootPartition.start, rootPartition.length, rootPartitionReference)
         }
         return Result(false)
+    }
+
+
+    /**
+     * Walks a bounded Type-1 UDF file tree. Supports File Entry and Extended
+     * File Entry records with short, long, or embedded allocation descriptors.
+     * Allocation-extent continuation and virtual/metadata partitions are rejected.
+     */
+    fun inspectFiles(channel: FileChannel, imageSize: Long, volume: Result): Map<String, Long> {
+        val blockSize = volume.logicalBlockSize ?: return emptyMap()
+        val rootOffset = volume.rootDirectoryOffset ?: return emptyMap()
+        val partitionStart = volume.partitionStart ?: return emptyMap()
+        val partitionLength = volume.partitionLength ?: return emptyMap()
+        val partitionReference = volume.rootPartitionReference ?: return emptyMap()
+        val files = linkedMapOf<String, Long>()
+        val queue = ArrayDeque<Triple<String, Long, Int>>()
+        queue.add(Triple("", rootOffset, 0))
+        val visited = mutableSetOf<Long>()
+        var descriptorsSeen = 0
+
+        while (queue.isNotEmpty() && descriptorsSeen < MAX_FILE_DESCRIPTORS) {
+            val (parent, entryOffset, depth) = queue.removeFirst()
+            if (depth > MAX_DIRECTORY_DEPTH || !visited.add(entryOffset)) continue
+            val entry = readAt(channel, entryOffset) ?: continue
+            val tagId = u16(entry, 0)
+            if ((tagId != 261 && tagId != 266) || !validTag(entry, tagId)) continue
+            val icbFlags = u16(entry, 34)
+            val allocationType = icbFlags and 0x7
+            val informationLength = u64(entry, 56) ?: continue
+            val extended = tagId == 266
+            val eaLength = u32(entry, if (extended) 208 else 168)
+            val allocationLength = u32(entry, if (extended) 212 else 172)
+            val dataOffset = if (extended) 216 else 176
+            if (eaLength > entry.size.toLong() || allocationLength > MAX_DIRECTORY_BYTES.toLong()) continue
+            val start = dataOffset.toLong() + eaLength
+            if (start > entry.size || allocationLength > entry.size - start) continue
+            descriptorsSeen++
+
+            val content = when (allocationType) {
+                3 -> {
+                    if (informationLength > allocationLength || informationLength > MAX_DIRECTORY_BYTES) null
+                    else entry.copyOfRange(start.toInt(), (start + informationLength).toInt())
+                }
+                0, 1 -> readAllocatedData(
+                    channel, imageSize, entry, start.toInt(), allocationLength.toInt(),
+                    allocationType, blockSize, partitionStart, partitionLength,
+                    partitionReference, informationLength
+                )
+                else -> null
+            }
+
+            val fileType = entry[27].toInt() and 255
+            if (fileType != 4) {
+                if (parent.isNotEmpty() && informationLength >= 0L) files[parent] = informationLength
+                continue
+            }
+            val directoryBytes = content ?: continue
+            var cursor = 0
+            while (cursor <= directoryBytes.size - 38 && descriptorsSeen < MAX_FILE_DESCRIPTORS) {
+                val remaining = directoryBytes.size - cursor
+                if (remaining < 38) break
+                if (directoryBytes.copyOfRange(cursor, remaining).all { it == 0.toByte() }) break
+                val recordLength = u16(directoryBytes, cursor + 10)
+                val identifierLength = directoryBytes[cursor + 19].toInt() and 255
+                val implementationLength = u16(directoryBytes, cursor + 36)
+                val rawLength = 38L + implementationLength + identifierLength
+                val paddedLength = (rawLength + 3L) and -4L
+                if (paddedLength > remaining || paddedLength < 38L) break
+                val record = directoryBytes.copyOfRange(cursor, cursor + paddedLength.toInt())
+                if (!validTag(record, 257)) break
+                val characteristics = record[18].toInt() and 255
+                val icbExtent = u32(record, 20) and 0x3fffffffL
+                val icbBlock = u32(record, 24)
+                val icbPartition = u16(record, 28)
+                val nameStart = 38 + implementationLength
+                val nameBytes = record.copyOfRange(nameStart, nameStart + identifierLength)
+                val name = decodeFileIdentifier(nameBytes)
+                if ((characteristics and 0x04) == 0 && name.isNotEmpty() &&
+                    (characteristics and 0x08) == 0 && icbExtent > 0L &&
+                    icbPartition == partitionReference && icbBlock < partitionLength) {
+                    val absoluteBlock = partitionStart + icbBlock
+                    if (absoluteBlock <= Long.MAX_VALUE / blockSize) {
+                        val childOffset = absoluteBlock * blockSize
+                        if (childOffset < imageSize && icbExtent <= imageSize - childOffset) {
+                            val path = if (parent.isEmpty()) name else "$parent/$name"
+                            if ((characteristics and 0x02) != 0) {
+                                if (depth < MAX_DIRECTORY_DEPTH) queue.add(Triple(path, childOffset, depth + 1))
+                            } else {
+                                val child = readAt(channel, childOffset)
+                                if (child != null) {
+                                    val childTag = u16(child, 0)
+                                    if ((childTag == 261 || childTag == 266) && validTag(child, childTag)) {
+                                        u64(child, 56)?.let { files[path] = it }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                descriptorsSeen++
+                cursor += paddedLength.toInt()
+            }
+        }
+        return files
+    }
+
+    private fun readAllocatedData(
+        channel: FileChannel, imageSize: Long, entry: ByteArray, offset: Int, length: Int,
+        allocationType: Int, blockSize: Int, partitionStart: Long, partitionLength: Long,
+        partitionReference: Int, informationLength: Long
+    ): ByteArray? {
+        if (informationLength > MAX_DIRECTORY_BYTES || informationLength > Int.MAX_VALUE) return null
+        val output = ByteArray(informationLength.toInt())
+        val descriptorSize = if (allocationType == 0) 8 else 16
+        if (length % descriptorSize != 0) return null
+        var outputOffset = 0
+        var cursor = offset
+        val end = offset + length
+        while (cursor < end && outputOffset < output.size) {
+            val rawExtent = u32(entry, cursor)
+            val extentLength = rawExtent and 0x3fffffffL
+            val extentFlags = rawExtent ushr 30
+            val block = u32(entry, cursor + 4)
+            val reference = if (allocationType == 1) u16(entry, cursor + 8) else partitionReference
+            if (extentLength == 0L) { cursor += descriptorSize; continue }
+            if (extentFlags != 0L || reference != partitionReference || block >= partitionLength ||
+                extentLength > (partitionLength - block) * blockSize.toLong()) return null
+            val absoluteBlock = partitionStart + block
+            if (absoluteBlock > Long.MAX_VALUE / blockSize) return null
+            val absoluteOffset = absoluteBlock * blockSize
+            val copyLength = minOf(extentLength, (output.size - outputOffset).toLong()).toInt()
+            if (absoluteOffset > imageSize || copyLength.toLong() > imageSize - absoluteOffset) return null
+            val data = readAt(channel, absoluteOffset, copyLength) ?: return null
+            System.arraycopy(data, 0, output, outputOffset, data.size)
+            outputOffset += data.size
+            cursor += descriptorSize
+        }
+        return if (outputOffset == output.size) output else null
+    }
+
+    private fun decodeFileIdentifier(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        val compression = bytes[0].toInt() and 255
+        return try {
+            when (compression) {
+                8 -> String(bytes, 1, bytes.size - 1, Charsets.ISO_8859_1)
+                16 -> {
+                    if ((bytes.size - 1) % 2 != 0) return ""
+                    String(bytes, 1, bytes.size - 1, Charsets.UTF_16BE)
+                }
+                else -> ""
+            }.replace("\u0000", "").trim()
+        } catch (_: Exception) { "" }
+    }
+
+    private fun u64(bytes: ByteArray, offset: Int): Long? {
+        if (offset < 0 || offset > bytes.size - 8) return null
+        val value = ByteBuffer.wrap(bytes, offset, 8).order(ByteOrder.LITTLE_ENDIAN).long
+        return if (value >= 0L) value else null
     }
 
     private fun validTag(bytes: ByteArray, expectedId: Int): Boolean {
