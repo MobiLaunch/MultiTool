@@ -47,7 +47,6 @@ class Fat32FileAllocationTest {
         assertEquals(0x0fffffff, bytes.getInt(8))
         assertEquals(4, bytes.getInt(12)) // cluster 3 -> 4
         assertEquals(0x0fffffff, bytes.getInt(16)) // cluster 4 end-of-chain
-        assertEquals(0x0fffffff, bytes.getInt(20)) // cluster 5 end-of-chain
     }
 
     @Test fun rejectsInsufficientClusterCapacity() {

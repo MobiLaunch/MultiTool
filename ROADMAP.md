@@ -9,9 +9,9 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #102 — PASS**. Runs #103 and #104 failed at Kotlin compilation due to an invalid `file.path` reference in the new FAT32 allocator; corrected to `file.destinationPath` in the current fix, CI pending.
+- Latest verified CI: **Run #102 — PASS**. Run #105 compiled successfully but one FAT32 allocation test incorrectly expected an EOC marker for unallocated cluster 5; the assertion is removed in the current fix, CI pending.
 - Latest verified implementation: [e5c0119](https://github.com/MobiLaunch/MultiTool/commit/e5c011935d0cbd1a1129a14fb4738a3b42b1e527) — safe Windows file-manifest preflight; CI run [#102](https://github.com/MobiLaunch/MultiTool/actions/runs/52835832993) PASS.
-- Latest feature implementation: FAT32 contiguous cluster allocation and mirrored FAT-sector metadata generation; initial CI runs #103/#104 failed at compilation, with the property reference corrected in the current commit. File data streaming and directory records remain incomplete.
+- Latest feature implementation: FAT32 contiguous cluster allocation and mirrored FAT-sector metadata generation; allocator now compiles. Run #105 exposed one incorrect test expectation for an unallocated cluster; corrected in the current commit, CI pending. File data streaming and directory records remain incomplete.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
 - Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [d7252a9](https://github.com/MobiLaunch/MultiTool/commit/d7252a9eb2990c546bf9f3e944585ec237c916b1) | Fix FAT32 allocator's `PlannedFile.destinationPath` reference; allocator compiles, but CI exposed an invalid test expectation for cluster 5 | FAIL — Android CI run [#105](https://github.com/MobiLaunch/MultiTool/actions/runs/52836870037); test corrected in follow-up commit, CI pending |
 | [307362b](https://github.com/MobiLaunch/MultiTool/commit/307362bbea619b8c8f0b4e030e80e97218c60c67) | Correct FAT32 allocation chain test fixture; compile failure remained in allocator path reference | FAIL — Android CI run [#104](https://github.com/MobiLaunch/MultiTool/actions/runs/52836448513); fixed in follow-up commit (CI pending) |
 | [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6) | Correct large-LBA FAT32 initialization test expectation | PASS — Android CI run [#101](https://github.com/MobiLaunch/MultiTool/actions/runs/52835116289) |
 | [b54f7bf](https://github.com/MobiLaunch/MultiTool/commit/b54f7bfa7cc0d9ad400249088f984388580f04f9) | Harden FAT32 geometry and record formatter foundation | PASS — Android CI run [#99](https://github.com/MobiLaunch/MultiTool/actions/runs/52833692219) |
