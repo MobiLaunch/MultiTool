@@ -4,6 +4,8 @@ import com.mobilaunch.multitool.image.PartitionTableImage
 import com.mobilaunch.multitool.image.Fat32Formatter
 import com.mobilaunch.multitool.image.Fat32FileAllocation
 import com.mobilaunch.multitool.image.Fat32FileDataWriter
+import com.mobilaunch.multitool.image.Fat32DirectoryTreePlanner
+import com.mobilaunch.multitool.image.Fat32DirectoryCommitter
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -134,6 +136,36 @@ class UsbMassStorageWriter(
             synchronize = ::synchronizeCache,
             shouldCancel = shouldCancel,
             onProgress = onProgress
+        )
+    }
+
+    data class Fat32DirectoryCommitResult(
+        val bytesWritten: Long,
+        val bytesVerified: Long,
+        val directoriesWritten: Int,
+        val fatSectorsVerified: Int
+    )
+
+    /** Writes directory clusters, then commits and verifies the merged FAT1/FAT2 allocation tables. */
+    fun commitFat32DirectoryTree(
+        layout: Fat32Formatter.Layout,
+        plan: Fat32DirectoryTreePlanner.Plan,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): Fat32DirectoryCommitResult {
+        check(!closed) { "Writer is closed." }
+        require(layout.bytesPerSector == capacity.blockSize) {
+            "FAT32 sector size does not match the USB logical sector size."
+        }
+        val end = Math.addExact(layout.partitionStartLba, layout.partitionSectors)
+        require(layout.partitionStartLba >= 0L && layout.partitionSectors > 0L && end <= capacity.blocks) {
+            "FAT32 partition exceeds USB capacity."
+        }
+        val result = Fat32DirectoryCommitter.commit(
+            layout, plan, ::writeBlocks, ::readBlocks, ::synchronizeCache, shouldCancel, onProgress
+        )
+        return Fat32DirectoryCommitResult(
+            result.bytesWritten, result.bytesVerified, result.directoriesWritten, result.fatSectorsVerified
         )
     }
 
