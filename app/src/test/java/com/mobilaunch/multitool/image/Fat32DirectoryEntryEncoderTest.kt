@@ -43,7 +43,7 @@ class Fat32DirectoryEntryEncoderTest {
             Fat32DirectoryEntryEncoder.ATTR_ARCHIVE, 5L, 100L)
         assertEquals(2, encoded.records.size)
         assertEquals(0x41, encoded.records.first()[0].toInt() and 0xff)
-        assertEquals(0, word(encoded.records.first(), 1 + name.length * 2))
+        assertEquals(0, word(encoded.records.first(), 28))
     }
 
     @Test fun rejectsInvalidNamesAndOutOfRangeMetadata() {

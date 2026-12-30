@@ -11,7 +11,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 - Latest verified CI: **Run #106 — PASS** (105 unit tests + debug APK build). Runs #107/#108 failed at compilation due to missing imports followed by a duplicate facade result type; the facade now returns the data writer's result type directly, CI pending.
 - Latest verified implementation: [e5c0119](https://github.com/MobiLaunch/MultiTool/commit/e5c011935d0cbd1a1129a14fb4738a3b42b1e527) — safe Windows file-manifest preflight; CI run [#102](https://github.com/MobiLaunch/MultiTool/actions/runs/52835832993) PASS.
-- Latest feature implementation: bounded FAT32 file-data streaming and read-back verification is CI-tested. VFAT long-name and short-name directory-entry encoding has now been added; CI pending. Directory tree allocation and integration remain incomplete.
+- Latest feature implementation: bounded FAT32 file-data streaming and read-back verification is CI-tested. VFAT long-name and short-name directory-entry encoding has now been added; run #110 exposed a wrong terminator-slot offset in a test, corrected in the current commit, CI pending. Directory tree allocation and integration remain incomplete.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [0bcf0f2](https://github.com/MobiLaunch/MultiTool/commit/0bcf0f203b586ee7301977c0bb245c02d28ae310) — bounded FAT32 file streaming and read-back verification; CI run [#109](https://github.com/MobiLaunch/MultiTool/actions/runs/52838917194) PASS.
 - Latest implementation commit: VFAT long-name/short-name directory-entry encoder; CI pending.
@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [8cee82e](https://github.com/MobiLaunch/MultiTool/commit/8cee82e180bd6a7ddb205ff6aaed49a94e101008) | Add VFAT LFN and short-name directory-entry encoder; one test checked terminator at incorrect UTF-16 slot | FAIL — Android CI run [#110](https://github.com/MobiLaunch/MultiTool/actions/runs/52839415751); test offset corrected in follow-up, CI pending |
 | [0bcf0f2](https://github.com/MobiLaunch/MultiTool/commit/0bcf0f203b586ee7301977c0bb245c02d28ae310) | Fix USB facade result type; bounded FAT32 file streaming now passes unit tests and APK build | PASS — Android CI run [#109](https://github.com/MobiLaunch/MultiTool/actions/runs/52838917194) |
 | [0987e94](https://github.com/MobiLaunch/MultiTool/commit/0987e94cc3271402cc1cc3dd3d8510460ff56e6b) | Add missing FAT32 writer imports; next CI exposed facade/result type mismatch | FAIL — Android CI run [#108](https://github.com/MobiLaunch/MultiTool/actions/runs/52838644001); return type fixed in follow-up, CI pending |
 | [00439bc](https://github.com/MobiLaunch/MultiTool/commit/00439bc0fe214a3d7c9d19e903ce8da06997d358) | Add bounded FAT32 file streaming and read-back verification; USB facade missing imports | FAIL — Android CI run [#107](https://github.com/MobiLaunch/MultiTool/actions/runs/52838416680); imports fixed in follow-up, CI pending |
