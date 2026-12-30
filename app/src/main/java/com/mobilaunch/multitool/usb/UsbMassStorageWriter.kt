@@ -2,6 +2,8 @@ package com.mobilaunch.multitool.usb
 
 import com.mobilaunch.multitool.image.PartitionTableImage
 import com.mobilaunch.multitool.image.Fat32Formatter
+import com.mobilaunch.multitool.image.Fat32FileAllocation
+import com.mobilaunch.multitool.image.Fat32FileDataWriter
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
