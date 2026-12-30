@@ -55,7 +55,9 @@ object WindowsIsoMediaPreparer {
             validateLayout(layout)
             val names = sourceFiles.map { it.path.replace('\\', '/').uppercase(Locale.ROOT) }.toSet()
             val hasBootWim = names.contains("SOURCES/BOOT.WIM")
-            val hasInstallPayload = names.contains("SOURCES/INSTALL.WIM") || names.contains("SOURCES/INSTALL.ESD")
+            val hasInstallPayload = names.contains("SOURCES/INSTALL.WIM") ||
+                names.contains("SOURCES/INSTALL.ESD") ||
+                names.contains("SOURCES/INSTALL.SWM")
             val hasUefiBootloader = names.contains("EFI/BOOT/BOOTX64.EFI") ||
                 names.contains("EFI/BOOT/BOOTAA64.EFI")
             val hasUefiBootConfiguration = names.contains("EFI/MICROSOFT/BOOT/BCD")
