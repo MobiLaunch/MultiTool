@@ -443,8 +443,8 @@ class MainActivity : ComponentActivity() {
                                 progress = 0f
                                 status = "Opening USB device…"
                                 scope.launch(Dispatchers.IO) {
+                                    var expandedSparseFile: File? = null
                                     try {
-                                        var expandedSparseFile: File? = null
                                         val initialInspection = contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
                                             FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
                                                 DiskImageInspector.inspect(channel, size)
