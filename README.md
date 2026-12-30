@@ -73,3 +73,10 @@ After MultiTool verifies and prepares the Brunch framework, use **Export Brunch 
 ### Brunch Linux image build kit
 
 When a ChromeOS recovery `.bin` is selected and the framework is prepared, MultiTool can export a self-contained Linux build-kit ZIP. It contains the four Brunch framework files, the selected recovery image, SHA-256 checksums, and a helper that invokes the official `chromeos-install.sh` to create a 16 GiB image file on an x86_64 Linux host. The helper refuses `/dev` targets and existing output files; it creates an image file only. Extract the ZIP and run `sudo bash build-brunch-image.sh [output.img]` on a compatible Linux host with `cgpt`, `pv`, `sha256sum`, root access and at least 20 GiB free. The recovery SHA-256 records integrity, not independent proof of Google origin. See the [upstream Linux guide](https://github.com/sebanc/brunch/blob/main/Readme/install-with-linux.md).
+
+
+## Windows media planning foundation
+
+MultiTool now has a pure, unit-tested Windows media layout planner. It calculates a 1 MiB-aligned single-partition GPT layout for UEFI/FAT32 and MBR layout for legacy BIOS/FAT32 or NTFS, checks logical-sector alignment and partition bounds, and enforces the MBR 32-bit partition-size limit. It rejects UEFI/NTFS until a validated EFI-NTFS bootloader path exists. For FAT32 it identifies when a large `install.wim` requires genuine WIM-aware `.swm` segmentation and rejects oversized `install.esd` rather than incorrectly splitting arbitrary bytes.
+
+**Planning only:** the planner does not write a partition table, format FAT32/NTFS, install boot code, split WIM files, or copy Windows setup files. Those remain separate implementation and validation steps.

@@ -9,8 +9,8 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #83 — PASS** (unit tests + debug APK build).
-- Latest feature commit: [0f670d8](https://github.com/MobiLaunch/MultiTool/commit/0f670d8b06eeb22cc045fad8405e44ab36266d56) — recheck image fingerprint at final write boundary.
+- Latest verified CI: **Run #86 — PASS** (unit tests + debug APK build; USB interruption cleanup).
+- Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -46,9 +46,9 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 - [~] Inspect Windows ISO9660/UDF layout, El Torito boot catalog, EFI/BIOS boot files, BOOT.WIM and INSTALL.WIM/ESD.
 - [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
-- [ ] Implement actual FAT32-compatible Windows media creation, including valid WIM/ESD splitting (e.g. tested wimlib integration) and preservation of setup/boot files.
+- [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Actual partition writing, formatting, WIM-aware splitting and file copy remain.
 - [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
-- [ ] Implement GPT/MBR partition layout selection for UEFI and legacy BIOS targets, with alignment and partition-bound checks.
+- [~] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks; writing the tables to USB is not implemented yet.
 - [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
 - [ ] Add a guided Windows workflow with architecture/version, target firmware mode, file-system choice, and explicit compatibility warnings.
 
@@ -132,10 +132,10 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
-| [0f670d8](https://github.com/MobiLaunch/MultiTool/commit/0f670d8b06eeb22cc045fad8405e44ab36266d56) | Recheck full source fingerprint at final pre-write boundary; wire utility into flash path | PASS — Android CI run [#83](https://github.com/MobiLaunch/MultiTool/actions/runs/52829962026) |
+| [0f670d8](https://github.com/MobiLaunch/MultiTool/commit/0f670d8b06eeb22cc045fad8405e44ab36266d56) | Recheck full source fingerprint at final pre-write boundary; wire utility into flash path | PASS — Android CI run [#85](https://github.com/MobiLaunch/MultiTool/actions/runs/52829962026) |
 | [e66e69d](https://github.com/MobiLaunch/MultiTool/commit/e66e69d42dd9fa81fe2823197d749090ee9a0395) | Capture and compare exact-size source SHA-256; add mismatch/truncation/extension tests | PASS — Android CI run [#83](https://github.com/MobiLaunch/MultiTool/actions/runs/52829962026) |
 | [97b01b3](https://github.com/MobiLaunch/MultiTool/commit/97b01b3372618c52d602181ab11dc21ff5cf0cb1) | Revalidate USB target identity and live capacity immediately before write | PASS — Android CI run [#82](https://github.com/MobiLaunch/MultiTool/actions/runs/52829195135) |
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | Harden USB interruption cleanup, guaranteed connection close, and lifecycle cancellation | CI pending |
+| Next implementation | Windows GPT/MBR media-layout planner with sector alignment, filesystem constraints and WIM/ESD size policy | CI pending |
