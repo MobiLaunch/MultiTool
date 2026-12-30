@@ -115,7 +115,7 @@ internal object UdfVolumeInspector {
                     maps += Type1Map(u16(logicalVolume, mapOffset + 2), u16(logicalVolume, mapOffset + 4))
                 } else {
                     val identifier = if (type == 2 && length >= 29) {
-                        String(logicalVolume, mapOffset + 5, 23, Charsets.US_ASCII).trimEnd('\u0000', ' ')
+                        String(logicalVolume, mapOffset + 7, 23, Charsets.US_ASCII).trimEnd('\u0000', ' ')
                     } else ""
                     unsupportedMaps += describePartitionMap(type, length, identifier)
                     supported = false
