@@ -125,6 +125,58 @@ class MainActivity : ComponentActivity() {
 
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("ChromeOS recovery catalog", style = MaterialTheme.typography.titleLarge)
+                                Text("Browse official Google recovery images by Chromebook model, board, or manufacturer. Downloads are checked against Google's published size and SHA-1 before use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(value = recoverySearch, onValueChange = { recoverySearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search model, manufacturer, or board") })
+                                OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
+                                    catalogLoading = true
+                                    recoveryStatus = "Loading Google's official recovery catalog…"
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            val result = ChromeOsRecoveryCatalog.fetch()
+                                            runOnUiThread { recoveryImages = result; recoveryStatus = "Loaded " + result.size + " recovery entries from Google."; catalogLoading = false }
+                                        } catch (t: Throwable) {
+                                            runOnUiThread { recoveryStatus = "Catalog unavailable: " + (t.message ?: "network error"); catalogLoading = false }
+                                        }
+                                    }
+                                }) { Text(if (catalogLoading) "Loading…" else if (recoveryImages.isEmpty()) "Load catalog" else "Refresh catalog") }
+                                Text(recoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val filteredImages = recoveryImages.filter { entry ->
+                                    val term = recoverySearch.trim()
+                                    term.isEmpty() || listOf(entry.name, entry.model, entry.manufacturer, entry.board, entry.version).any { it.contains(term, ignoreCase = true) }
+                                }.take(8)
+                                filteredImages.forEach { entry ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(entry.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(listOf(entry.manufacturer, entry.board, entry.version, entry.channel).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
+                                            downloadingRecovery = true
+                                            recoveryStatus = "Downloading and verifying " + entry.name + "…"
+                                            scope.launch(Dispatchers.IO) {
+                                                try {
+                                                    val file = ChromeOsRecoveryCatalog.downloadAndVerify(entry, cacheDir) { done, total ->
+                                                        runOnUiThread { recoveryStatus = "Downloading " + formatBytes(done) + if (total > 0) " of " + formatBytes(total) else "" }
+                                                    }
+                                                    runOnUiThread {
+                                                        imageUri = Uri.fromFile(file)
+                                                        imageName = file.name
+                                                        imageSize = file.length()
+                                                        status = "Verified Google recovery image · " + formatBytes(file.length())
+                                                        recoveryStatus = "Download verified. Recovery image is selected for flashing."
+                                                        downloadingRecovery = false
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    runOnUiThread { recoveryStatus = "Download failed: " + (t.message ?: t.javaClass.simpleName); downloadingRecovery = false }
+                                                }
+                                            }
+                                        }) { Text(if (downloadingRecovery) "Downloading…" else "Download & verify") }
+                                    }
+                                }
+                                if (recoveryImages.isNotEmpty() && filteredImages.isEmpty()) Text("No matching recovery images. Try a board codename or shorter model name.")
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("2 · USB target", style = MaterialTheme.typography.titleLarge)
                                     OutlinedButton(enabled = !isWriting, onClick = {
