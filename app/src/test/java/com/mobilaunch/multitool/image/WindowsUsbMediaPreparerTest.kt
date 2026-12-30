@@ -8,6 +8,7 @@ class WindowsUsbMediaPreparerTest {
     private val files = listOf(
         WindowsFileCopyPlanner.SourceFile("BOOTMGR", 512L),
         WindowsFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 1024L),
+        WindowsFileCopyPlanner.SourceFile("EFI/MICROSOFT/BOOT/BCD", 512L),
         WindowsFileCopyPlanner.SourceFile("SOURCES/BOOT.WIM", 2048L),
         WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", 4096L)
     )
@@ -92,6 +93,7 @@ class WindowsUsbMediaPreparerTest {
             udfFileSizes = mapOf(
                 "bootmgr" to 512L,
                 "efi/boot/bootx64.efi" to 1024L,
+                "efi/microsoft/boot/bcd" to 512L,
                 "sources/boot.wim" to 2048L,
                 "sources/install.wim" to 4096L
             )
@@ -120,6 +122,25 @@ class WindowsUsbMediaPreparerTest {
             firmware = WindowsMediaPlanner.Firmware.LEGACY_BIOS
         )
         assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun rejectsBiosOnlyBootManagerWithoutUefiFallbackLoader() {
+        val biosOnly = files.filterNot { it.path.equals("EFI/BOOT/BOOTX64.EFI", true) }
+        val result = WindowsUsbMediaPreparer.prepare(biosOnly, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun rejectsUefiLoaderWithoutEfiBcdStore() {
+        val noBcd = files.filterNot { it.path.equals("EFI/MICROSOFT/BOOT/BCD", true) }
+        val result = WindowsUsbMediaPreparer.prepare(noBcd, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun acceptsArm64UefiFallbackLoaderWithBcd() {
+        val arm64 = files.filterNot { it.path.equals("EFI/BOOT/BOOTX64.EFI", true) } +
+            WindowsFileCopyPlanner.SourceFile("EFI/BOOT/BOOTAA64.EFI", 1024L)
+        val result = WindowsUsbMediaPreparer.prepare(arm64, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue("Unexpected result: $result", result is WindowsUsbMediaPreparer.Result.Ready)
     }
 
     @Test fun rejectsIncompleteWindowsSetupFileSet() {

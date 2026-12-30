@@ -38,10 +38,11 @@ object WindowsIsoMediaPreparer {
             val names = sourceFiles.map { it.path.replace('\\', '/').uppercase(Locale.ROOT) }.toSet()
             val hasBootWim = names.contains("SOURCES/BOOT.WIM")
             val hasInstallPayload = names.contains("SOURCES/INSTALL.WIM") || names.contains("SOURCES/INSTALL.ESD")
-            val hasBootManager = names.contains("BOOTMGR") || names.contains("EFI/BOOT/BOOTX64.EFI") ||
+            val hasUefiBootloader = names.contains("EFI/BOOT/BOOTX64.EFI") ||
                 names.contains("EFI/BOOT/BOOTAA64.EFI")
-            require(hasBootWim && hasInstallPayload && hasBootManager) {
-                "ISO catalog does not contain the required Windows setup payload and boot files."
+            val hasUefiBootConfiguration = names.contains("EFI/MICROSOFT/BOOT/BCD")
+            require(hasBootWim && hasInstallPayload && hasUefiBootloader && hasUefiBootConfiguration) {
+                "ISO catalog does not contain the required Windows setup payload, UEFI fallback loader, and EFI BCD store."
             }
 
             val oversizedWim = sourceFiles.filter {
