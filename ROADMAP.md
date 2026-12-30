@@ -9,8 +9,9 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #99 — PASS** (unit tests + debug APK build; FAT32 geometry hardening). Run #100 failed on an incorrect expected LBA in a new large-LBA unit test; implementation compiled successfully. Corrected expectation is in the next commit; CI pending.
-- Latest verified implementation: [b54f7bf](https://github.com/MobiLaunch/MultiTool/commit/b54f7bfa7cc0d9ad400249088f984388580f04f9) — FAT32 geometry hardening and roadmap tracking; CI run [#99](https://github.com/MobiLaunch/MultiTool/actions/runs/52833692219) PASS.
+- Latest verified CI: **Run #101 — PASS** (unit tests + debug APK build; corrected large-LBA FAT32 initialization test).
+- Latest verified implementation: [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6) — correct large-LBA FAT32 initialization test expectation; CI run [#101](https://github.com/MobiLaunch/MultiTool/actions/runs/52835116289) PASS.
+- Latest feature implementation: Windows file-copy preflight planner; streaming copy and FAT directory/cluster allocation remain incomplete (CI pending).
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
 - Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
@@ -51,11 +52,12 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
 - [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Partition-table writing is implemented; FAT32 initialization, WIM-aware splitting and file copy remain.
 - [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
-- [~] Generate FAT32 BPB/boot sectors, FSInfo and backup copies, calculate FAT32 geometry, emit reserved FAT entries, and initialize both complete FAT copies plus the root-directory cluster through bounded USB writes with read-back checks. File-copy support and physical OTG validation remain.
+- [~] Generate FAT32 BPB/boot sectors, FSInfo and backup copies, calculate FAT32 geometry, emit reserved FAT entries, and initialize both complete FAT copies plus the root-directory cluster through bounded USB writes with read-back checks. Windows file-manifest preflight is implemented; FAT directory/cluster allocation, streaming file writes, WIM transformation and physical OTG validation remain.
 - [x] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks.
 - [x] Serialize MBR and GPT structures and write sparse metadata sectors through USB BOT; commit backup GPT first, protective MBR last, flush, then read every metadata sector back for byte-for-byte verification. CI-tested; physical OTG validation remains.
 - [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
 - [ ] Add a guided Windows workflow with architecture/version, target firmware mode, file-system choice, and explicit compatibility warnings.
+- [~] Validate Windows file manifests before destination modification: normalize paths, block traversal/Windows device names, detect case-insensitive collisions and file/directory conflicts, enforce FAT32 file-size rules, flag oversized install.wim for WIM-aware splitting, reject oversized install.esd, and preflight capacity with a safety reserve. Actual extraction/copy and WIM splitting remain.
 
 ## 4. Linux installer and rescue media
 
@@ -137,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6) | Correct large-LBA FAT32 initialization test expectation | PASS — Android CI run [#101](https://github.com/MobiLaunch/MultiTool/actions/runs/52835116289) |
 | [b54f7bf](https://github.com/MobiLaunch/MultiTool/commit/b54f7bfa7cc0d9ad400249088f984388580f04f9) | Harden FAT32 geometry and record formatter foundation | PASS — Android CI run [#99](https://github.com/MobiLaunch/MultiTool/actions/runs/52833692219) |
 | [5927117](https://github.com/MobiLaunch/MultiTool/commit/59271172b3e4d1c810bfc6d85757396dbdc3ac18) | Generate FAT32 boot-sector, FSInfo and initial FAT metadata | PASS — Android CI run [#98](https://github.com/MobiLaunch/MultiTool/actions/runs/52833612636) |
 | [09a0ce3](https://github.com/MobiLaunch/MultiTool/commit/09a0ce38be47acc1e327bf691441effa2552d7cb) | Match generated partition metadata to the USB logical sector size; complete partition metadata write/read-back path | PASS — Android CI run [#96](https://github.com/MobiLaunch/MultiTool/actions/runs/52833092454) |
@@ -149,5 +152,5 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| [83064f6](https://github.com/MobiLaunch/MultiTool/commit/83064f6f7adb5cd1d208696a29892d2deb6566e6) | Add bounded FAT32 USB initialization and read-back checks; run #100 exposed an incorrect large-LBA test expectation | FAILED — Android CI run [#100](https://github.com/MobiLaunch/MultiTool/actions/runs/52834229935); corrected in follow-up, CI pending |
-| Next implementation | Add Windows installer file-copy/WIM-splitting pipeline and connect it to the initialized FAT32 volume | In progress |
+| [83064f6](https://github.com/MobiLaunch/MultiTool/commit/83064f6f7adb5cd1d208696a29892d2deb6566e6) | Add bounded FAT32 USB initialization and read-back checks; run #100 exposed an incorrect large-LBA test expectation | FAILED — Android CI run [#100](https://github.com/MobiLaunch/MultiTool/actions/runs/52834229935); test expectation corrected in [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6), verified by run #101 |
+| Next implementation | Add FAT32 directory/cluster allocation and bounded file streaming; integrate a real WIM-aware splitter rather than raw byte splitting | In progress |
