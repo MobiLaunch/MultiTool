@@ -10,7 +10,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 ## Current checkpoint
 
 - Latest verified CI: **Run #86 — PASS** (unit tests + debug APK build; USB interruption cleanup).
-- Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
+- Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.\n- Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -138,4 +138,4 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | Windows GPT/MBR media-layout planner with sector alignment, filesystem constraints and WIM/ESD size policy | CI pending |
+| Next implementation | After planner CI passes: implement a safe partition-table writer with GPT/MBR serialization and read-back validation | Not started |
