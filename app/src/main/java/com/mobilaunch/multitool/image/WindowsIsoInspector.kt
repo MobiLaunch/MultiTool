@@ -34,7 +34,14 @@ object WindowsIsoInspector {
         val volume = String(pvd, 40, 32, Charsets.US_ASCII).trim().trimEnd('\u0000')
         val warnings = mutableListOf<String>()
         val udf = UdfVolumeInspector.inspect(channel, imageSize)
-        if (udf.detected) warnings += if (udf.fileSetDescriptorOffset != null) "UDF volume descriptors and a bounded File Set Descriptor location were validated (logical block size ${udf.logicalBlockSize} bytes). Directory/file-entry and allocation-descriptor traversal is not yet implemented; large install.wim sizing remains unverified." else "UDF volume descriptors detected (logical block size ${udf.logicalBlockSize} bytes), but a supported Type 1 partition map and valid File Set Descriptor location were not established. Large install.wim sizing remains unverified."
+        val udfFiles = if (udf.fileSetDescriptorOffset != null) UdfVolumeInspector.inspectFiles(channel, imageSize, udf) else emptyMap()
+        if (udf.detected) warnings += if (udf.rootDirectoryOffset != null) {
+            "UDF volume descriptors, File Set Descriptor, root directory, and bounded file-entry metadata were inspected (logical block size ${udf.logicalBlockSize} bytes). Unsupported allocation forms or partition maps may leave files undiscovered."
+        } else if (udf.fileSetDescriptorOffset != null) {
+            "UDF volume descriptors and File Set Descriptor were validated, but the root directory ICB could not be resolved."
+        } else {
+            "UDF volume descriptors detected (logical block size ${udf.logicalBlockSize} bytes), but a supported Type 1 partition map and valid File Set Descriptor location were not established."
+        }
         if (!terminated) warnings += "ISO volume descriptor terminator was not found in the inspected descriptor range."
         val catalogLba = bootRecord?.let { u32le(it, 71) }
         if (catalogLba == null) {
@@ -68,8 +75,12 @@ object WindowsIsoInspector {
         }
         if (!bootable) warnings += "El Torito default entry is not marked bootable."
         val files = if (bootable) walkFiles(channel, pvd, imageSize) else emptyMap()
-        val installWim = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
-        val installEsd = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
+        val isoInstallWim = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
+        val isoInstallEsd = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
+        val udfInstallWim = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
+        val udfInstallEsd = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
+        val installWim = udfInstallWim ?: isoInstallWim
+        val installEsd = udfInstallEsd ?: isoInstallEsd
         val bootWim = files.keys.any { it.equals("SOURCES/BOOT.WIM", true) }
         val bootMgr = files.keys.any { it.equals("BOOTMGR", true) }
         val efiBoot = files.keys.any { it.equals("EFI/BOOT/BOOTX64.EFI", true) ||
@@ -77,8 +88,10 @@ object WindowsIsoInspector {
         val windowsSetup = bootWim && (installWim != null || installEsd != null) && (bootMgr || efiBoot)
         val payload = installWim ?: installEsd
         if (windowsSetup) {
-            if (installWim == 0xffffffffL) {
-                warnings += "install.wim reaches ISO9660's 32-bit file-size ceiling. Its exact size cannot be established from ISO9660 metadata; UDF inspection is needed to determine whether FAT32 splitting is required."
+            if (isoInstallWim == 0xffffffffL && udfInstallWim == null) {
+                warnings += "install.wim reaches ISO9660's 32-bit file-size ceiling. UDF file metadata did not provide a verified 64-bit size; FAT32 splitting requirements remain unverified."
+            } else if (udfInstallWim != null && udfInstallWim > 0xffffffffL) {
+                warnings += "UDF reports a 64-bit install.wim size; FAT32 output will require splitting this payload."
             }
             if (!efiBoot) warnings += "A standard x64/ARM64 EFI boot file was not found in the inspected ISO directory tree."
             if (!bootMgr) warnings += "BOOTMGR was not found in the inspected ISO directory tree."

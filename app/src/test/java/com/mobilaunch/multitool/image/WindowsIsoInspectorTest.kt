@@ -125,7 +125,40 @@ class WindowsIsoInspectorTest {
         partition[4] = (0 until 16).filter { it != 4 }.sumOf { partition[it].toInt() and 255 }.toByte()
         System.arraycopy(partition, 0, image, 258 * 2048, 2048)
         System.arraycopy(tag(8, 259), 0, image, 259 * 2048, 2048)
-        System.arraycopy(tag(256, 1), 0, image, 271 * 2048, 2048)
+        val fsd = tag(256, 1)
+        ByteBuffer.wrap(fsd).order(ByteOrder.LITTLE_ENDIAN).putInt(400, 2048).putInt(404, 2).putShort(408, 0)
+        ByteBuffer.wrap(fsd).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(fsd, 16, 2032).toShort())
+        fsd[4] = (0 until 16).filter { it != 4 }.sumOf { fsd[it].toInt() and 255 }.toByte()
+        System.arraycopy(fsd, 0, image, 271 * 2048, 2048)
+        fun fileEntry(block: Int, fileType: Int, infoLength: Long, data: ByteArray) {
+            val fe = tag(261, block)
+            fe[27] = fileType.toByte()
+            ByteBuffer.wrap(fe).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(34, 3).putLong(56, infoLength).putInt(168, 0).putInt(172, data.size)
+            System.arraycopy(data, 0, fe, 176, data.size)
+            ByteBuffer.wrap(fe).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(fe, 16, 2032).toShort())
+            fe[4] = (0 until 16).filter { it != 4 }.sumOf { fe[it].toInt() and 255 }.toByte()
+            System.arraycopy(fe, 0, image, block * 2048, 2048)
+        }
+        fun fid(name: String, block: Int, directory: Boolean): ByteArray {
+            val encoded = byteArrayOf(8) + name.toByteArray(Charsets.ISO_8859_1)
+            val rawLength = 38 + encoded.size
+            val length = (rawLength + 3) and -4
+            val d = ByteArray(length)
+            ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(16, 1).put(18, if (directory) 2 else 0).put(19, encoded.size.toByte())
+                .putInt(20, 2048).putInt(24, block).putShort(28, 0).putShort(36, 0)
+            System.arraycopy(encoded, 0, d, 38, encoded.size)
+            ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).putShort(10, (length - 16).toShort())
+            ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).putShort(8, crc16(d, 16, length - 16).toShort())
+            d[4] = (0 until 16).filter { it != 4 }.sumOf { d[it].toInt() and 255 }.toByte()
+            return d
+        }
+        val rootData = fid("SOURCES", 3, true)
+        fileEntry(272, 4, rootData.size.toLong(), rootData)
+        val sourceData = fid("INSTALL.WIM", 4, false)
+        fileEntry(273, 4, sourceData.size.toLong(), sourceData)
+        fileEntry(274, 5, 5L * 1024L * 1024L * 1024L, byteArrayOf())
             Files.write(file, image)
             FileChannel.open(file, StandardOpenOption.READ).use { channel ->
                 val result = UdfVolumeInspector.inspect(channel, image.size.toLong())
@@ -133,6 +166,9 @@ class WindowsIsoInspectorTest {
                 assertEquals(2048, result.logicalBlockSize)
                  assertEquals(1, result.partitionMapCount)
                  assertEquals(271L * 2048L, result.fileSetDescriptorOffset)
+                 assertEquals(272L * 2048L, result.rootDirectoryOffset)
+                 val files = UdfVolumeInspector.inspectFiles(channel, image.size.toLong(), result)
+                 assertEquals(5L * 1024L * 1024L * 1024L, files["SOURCES/INSTALL.WIM"])
             }
         } finally { Files.deleteIfExists(file) }
     }
