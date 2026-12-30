@@ -9,9 +9,9 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #102 — PASS** (unit tests + debug APK build; Windows file-manifest preflight).
+- Latest verified CI: **Run #102 — PASS**. Runs #103 and #104 failed at Kotlin compilation due to an invalid `file.path` reference in the new FAT32 allocator; corrected to `file.destinationPath` in the current fix, CI pending.
 - Latest verified implementation: [e5c0119](https://github.com/MobiLaunch/MultiTool/commit/e5c011935d0cbd1a1129a14fb4738a3b42b1e527) — safe Windows file-manifest preflight; CI run [#102](https://github.com/MobiLaunch/MultiTool/actions/runs/52835832993) PASS.
-- Latest feature implementation: FAT32 contiguous cluster allocation and mirrored FAT-sector metadata generation; CI pending. File data streaming and directory records remain incomplete.
+- Latest feature implementation: FAT32 contiguous cluster allocation and mirrored FAT-sector metadata generation; initial CI runs #103/#104 failed at compilation, with the property reference corrected in the current commit. File data streaming and directory records remain incomplete.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
 - Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [307362b](https://github.com/MobiLaunch/MultiTool/commit/307362bbea619b8c8f0b4e030e80e97218c60c67) | Correct FAT32 allocation chain test fixture; compile failure remained in allocator path reference | FAIL — Android CI run [#104](https://github.com/MobiLaunch/MultiTool/actions/runs/52836448513); fixed in follow-up commit (CI pending) |
 | [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6) | Correct large-LBA FAT32 initialization test expectation | PASS — Android CI run [#101](https://github.com/MobiLaunch/MultiTool/actions/runs/52835116289) |
 | [b54f7bf](https://github.com/MobiLaunch/MultiTool/commit/b54f7bfa7cc0d9ad400249088f984388580f04f9) | Harden FAT32 geometry and record formatter foundation | PASS — Android CI run [#99](https://github.com/MobiLaunch/MultiTool/actions/runs/52833692219) |
 | [5927117](https://github.com/MobiLaunch/MultiTool/commit/59271172b3e4d1c810bfc6d85757396dbdc3ac18) | Generate FAT32 boot-sector, FSInfo and initial FAT metadata | PASS — Android CI run [#98](https://github.com/MobiLaunch/MultiTool/actions/runs/52833612636) |
@@ -152,5 +153,6 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
+| [d6e43e1](https://github.com/MobiLaunch/MultiTool/commit/d6e43e1b52b065d6367b2938729bd9a9d7a329b8) | Add FAT32 contiguous cluster allocation and mirrored FAT metadata; compile error at `file.path` | FAIL — Android CI run [#103](https://github.com/MobiLaunch/MultiTool/actions/runs/52836402234); corrected in follow-up commit, CI pending |
 | [83064f6](https://github.com/MobiLaunch/MultiTool/commit/83064f6f7adb5cd1d208696a29892d2deb6566e6) | Add bounded FAT32 USB initialization and read-back checks; run #100 exposed an incorrect large-LBA test expectation | FAILED — Android CI run [#100](https://github.com/MobiLaunch/MultiTool/actions/runs/52834229935); test expectation corrected in [a8a480f](https://github.com/MobiLaunch/MultiTool/commit/a8a480f483ee221709e25aafdf10808ce22ec8a6), verified by run #101 |
 | Next implementation | Add bounded FAT32 data streaming into allocated clusters, then write directory entries/LFN records and integrate a real WIM-aware splitter | In progress |

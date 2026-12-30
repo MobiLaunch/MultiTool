@@ -40,7 +40,7 @@ object Fat32FileAllocation {
             val count = if (file.sizeBytes == 0L) 0L else Math.addExact(file.sizeBytes, clusterBytes - 1L) / clusterBytes
             val endExclusive = Math.addExact(nextCluster, count)
             require(endExclusive <= Math.addExact(layout.clusterCount, 2L)) {
-                "Insufficient free FAT32 clusters for ${file.path}."
+                "Insufficient free FAT32 clusters for ${file.destinationPath}."
             }
             val first = if (count == 0L) null else nextCluster
             val firstLba = first?.let { clusterToLba(layout, it) }
