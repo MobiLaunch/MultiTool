@@ -62,6 +62,21 @@ class PartitionTableImageTest {
         val part=UUID.fromString("10213243-5465-7687-98a9-bacbdcedfe0f")
         val image=PartitionTableImage.build(plan(WindowsMediaPlanner.Firmware.UEFI,WindowsMediaPlanner.FileSystem.FAT32),disk,part)
         val entry=image.writes[2].bytes
-        assertArrayEquals(byteArrayOf(0xA2.toByte(),0xA0.toByte(),0xD0.toByte(),0xEB.toByte(),0xE5.toByte(),0xB9.toByte(),0x33.toByte(),0x44.toByte()),entry.copyOfRange(0,8))
+        assertArrayEquals(
+            byteArrayOf(0x28, 0x73, 0x2a, 0xc1.toByte(), 0x1f, 0xf8.toByte(), 0xd2.toByte(), 0x11,
+                0xba.toByte(), 0x4b, 0x00, 0xa0.toByte(), 0xc9.toByte(), 0x3e, 0xc9.toByte(), 0x3b),
+            entry.copyOfRange(0, 16)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x43, 0x32, 0x21, 0x10, 0x65, 0x54, 0x87.toByte(), 0x76, 0x98.toByte(),
+                0xa9.toByte(), 0xba.toByte(), 0xcb.toByte(), 0xdc.toByte(), 0xed.toByte(), 0xfe.toByte(), 0x0f),
+            entry.copyOfRange(16, 32)
+        )
+        val header = image.writes[1].bytes
+        assertArrayEquals(
+            byteArrayOf(0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66, 0x88.toByte(), 0x99.toByte(),
+                0xaa.toByte(), 0xbb.toByte(), 0xcc.toByte(), 0xdd.toByte(), 0xee.toByte(), 0xff.toByte()),
+            header.copyOfRange(56, 72)
+        )
     }
 }

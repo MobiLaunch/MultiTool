@@ -13,10 +13,9 @@ class WindowsIsoMediaCommitPipelineTest {
             WindowsFileCopyPlanner.SourceFile("SOURCES/BOOT.WIM", 2048L),
             WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", 1024L)
         )
-        return WindowsIsoMediaPreparer.prepareTarget(
-            files, 16L * 1024L * 1024L * 1024L, 512,
-            WindowsMediaPlanner.Firmware.UEFI, safetyReserveBytes = 0L
-        ) as WindowsIsoMediaPreparer.TargetResult.Ready
+        return WindowsUsbMediaPreparer.prepare(
+            files, 16L * 1024L * 1024L * 1024L, 512, safetyReserveBytes = 0L
+        ) as WindowsUsbMediaPreparer.Result.Ready
     }
 
     private fun media() = Fat32WindowsMediaPipeline.Result(

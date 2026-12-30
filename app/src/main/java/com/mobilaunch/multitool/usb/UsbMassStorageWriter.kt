@@ -8,7 +8,7 @@ import com.mobilaunch.multitool.image.Fat32DirectoryTreePlanner
 import com.mobilaunch.multitool.image.Fat32DirectoryDataWriter
 import com.mobilaunch.multitool.image.Fat32FatTableWriter
 import com.mobilaunch.multitool.image.Fat32DirectoryCommitter
-import com.mobilaunch.multitool.image.WindowsIsoMediaPreparer
+import com.mobilaunch.multitool.image.WindowsUsbMediaPreparer
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -197,21 +197,20 @@ class UsbMassStorageWriter(
      * Call only after the UI has shown the target identity and obtained destructive confirmation.
      */
     fun writeWindowsIsoMedia(
-        prepared: WindowsIsoMediaPreparer.TargetResult.Ready,
-        openSource: (com.mobilaunch.multitool.image.WindowsFileCopyPlanner.PlannedFile) -> InputStream,
+        prepared: WindowsUsbMediaPreparer.Result.Ready,
         shouldCancel: () -> Boolean = { false },
         onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
     ): WindowsIsoMediaCommitPipeline.Result {
         check(!closed) { "Writer is closed." }
-        require(prepared.mediaPlan.targetBytes == capacity.bytes) {
+        require(prepared.partitionPlan.targetBytes == capacity.bytes) {
             "Prepared Windows target capacity no longer matches the connected USB device."
         }
-        require(prepared.mediaPlan.logicalSectorBytes == capacity.blockSize &&
+        require(prepared.partitionPlan.logicalSectorBytes == capacity.blockSize &&
             prepared.partitionTable.logicalSectorBytes == capacity.blockSize &&
-            prepared.layout.bytesPerSector == capacity.blockSize) {
+            prepared.fat32Layout.bytesPerSector == capacity.blockSize) {
             "Prepared Windows sector geometry no longer matches the connected USB device."
         }
-        val partitionEnd = Math.addExact(prepared.layout.partitionStartLba, prepared.layout.partitionSectors)
+        val partitionEnd = Math.addExact(prepared.fat32Layout.partitionStartLba, prepared.fat32Layout.partitionSectors)
         require(prepared.layout.partitionStartLba >= 0L && partitionEnd <= capacity.blocks) {
             "Prepared Windows FAT32 partition exceeds the connected USB device."
         }
@@ -219,9 +218,9 @@ class UsbMassStorageWriter(
             prepared = prepared,
             writeMedia = { target, cancel, progress ->
                 writeWindowsFat32Media(
-                    target.layout, target.volumeMetadataWrites,
-                    target.payload.manifest, target.payload.allocation, target.payload.directories,
-                    openSource, cancel, progress
+                    target.fat32Layout, target.fat32MetadataWrites,
+                    target.windowsFiles.manifest, target.windowsFiles.allocation, target.windowsFiles.directories,
+                    target::openSource, cancel, progress
                 )
             },
             writePartitionTable = { image, cancel, progress ->

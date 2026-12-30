@@ -1,6 +1,6 @@
 package com.mobilaunch.multitool.usb
 
-import com.mobilaunch.multitool.image.WindowsIsoMediaPreparer
+import com.mobilaunch.multitool.image.WindowsUsbMediaPreparer
 import com.mobilaunch.multitool.image.PartitionTableImage
 import java.util.concurrent.CancellationException
 
@@ -15,7 +15,7 @@ object WindowsIsoMediaCommitPipeline {
     )
 
     fun execute(
-        prepared: WindowsIsoMediaPreparer.TargetResult.Ready,
+        prepared: WindowsUsbMediaPreparer.Result.Ready,
         writeMedia: (WindowsIsoMediaPreparer.TargetResult.Ready, () -> Boolean, (String, Long, Long) -> Unit) -> Fat32WindowsMediaPipeline.Result,
         writePartitionTable: (PartitionTableImage.Image, () -> Boolean, (Long, Long) -> Unit) -> UsbMassStorageWriter.PartitionTableWriteResult,
         shouldCancel: () -> Boolean = { false },
