@@ -43,26 +43,35 @@ class UsbMassStorageWriter(
         }
     }
 
+    /** Writes a raw image and zero-pads only its final logical sector when necessary. */
     fun writeImage(input: InputStream, imageSize: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): WriteResult {
         check(!closed) { "Writer is closed." }
         require(imageSize > 0) { "Image is empty." }
-        require(imageSize % capacity.blockSize == 0L) { "Image is not aligned to " + capacity.blockSize + "-byte sectors." }
         require(imageSize <= capacity.bytes) { "Image exceeds USB device capacity." }
         val blockSize = capacity.blockSize
+        val transferSize = alignedTransferSize(imageSize, blockSize)
+        require(transferSize <= capacity.bytes) { "Image plus final-sector padding exceeds USB device capacity." }
+
         val buffer = ByteArray((CHUNK_BYTES / blockSize).coerceAtLeast(1) * blockSize)
-        var written = 0L
+        var sourceRead = 0L
+        var transferred = 0L
         var lba = 0L
-        while (written < imageSize) {
-            val length = minOf(buffer.size.toLong(), imageSize - written).toInt()
-            readFully(input, buffer, length)
+        while (transferred < transferSize) {
+            val length = minOf(buffer.size.toLong(), transferSize - transferred).toInt()
+            java.util.Arrays.fill(buffer, 0, length, 0.toByte())
+            val sourceLength = minOf(length.toLong(), imageSize - sourceRead).toInt()
+            if (sourceLength > 0) {
+                readFully(input, buffer, sourceLength)
+                sourceRead += sourceLength
+            }
             val blocks = length / blockSize
             writeBlocks(lba, blocks, buffer, length)
-            written += length
+            transferred += length
             lba += blocks
-            onProgress(written, imageSize)
+            onProgress(sourceRead, imageSize)
         }
         synchronizeCache()
-        return WriteResult(written, capacity.bytes)
+        return WriteResult(sourceRead, capacity.bytes)
     }
 
     private fun readCapacity(): Capacity {
@@ -123,10 +132,11 @@ class UsbMassStorageWriter(
         val bb = ByteBuffer.wrap(bulkInExact(13)).order(ByteOrder.LITTLE_ENDIAN)
         val signature = bb.int
         val returnedTag = bb.int
-        bb.int
+        val residue = bb.int
         val status = bb.get().toInt() and 0xff
         check(signature == 0x53425355) { "Invalid BOT status signature." }
         check(returnedTag == expectedTag) { "BOT command tag mismatch." }
+        check(residue == 0) { "USB device reported an incomplete SCSI transfer (residue: " + residue + ")." }
         check(status == 0) { "USB device reported SCSI command failure: " + status }
     }
 
@@ -162,6 +172,12 @@ class UsbMassStorageWriter(
 
     companion object {
         private const val CHUNK_BYTES = 16 * 1024
+
+        internal fun alignedTransferSize(imageSize: Long, blockSize: Int): Long {
+            require(imageSize > 0) { "Image is empty." }
+            require(blockSize > 0) { "Invalid logical sector size." }
+            return Math.multiplyExact((imageSize - 1) / blockSize + 1, blockSize.toLong())
+        }
 
         private fun findMassStorageInterface(device: UsbDevice): Triple<UsbInterface, UsbEndpoint, UsbEndpoint>? {
             for (i in 0 until device.interfaceCount) {

@@ -1,19 +1,29 @@
 package com.mobilaunch.multitool
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -22,57 +32,258 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.mobilaunch.multitool.usb.UsbMassStorageWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private lateinit var usbManager: UsbManager
+    private var permissionCallback: ((UsbDevice?) -> Unit)? = null
+
+    private val permissionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_USB_PERMISSION) return
+            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+            val requestedName = intent.getStringExtra(EXTRA_DEVICE_NAME)
+            val device = usbManager.deviceList.values.firstOrNull { it.deviceName == requestedName }
+            permissionCallback?.invoke(if (granted) device else null)
+            permissionCallback = null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+        val filter = IntentFilter(ACTION_USB_PERMISSION)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(permissionReceiver, filter)
+        }
+
         setContent {
-            val manager = getSystemService(Context.USB_SERVICE) as UsbManager
+            val scope = rememberCoroutineScope()
+            var imageUri by remember { mutableStateOf<Uri?>(null) }
             var imageName by remember { mutableStateOf("No image selected") }
-            var deviceSummary by remember { mutableStateOf("USB devices: " + manager.deviceList.size) }
+            var imageSize by remember { mutableStateOf<Long?>(null) }
+            var devices by remember { mutableStateOf(usbManager.deviceList.values.toList()) }
+            var selectedDeviceName by remember { mutableStateOf<String?>(null) }
+            var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
+            var progress by remember { mutableStateOf(0f) }
+            var isWriting by remember { mutableStateOf(false) }
+            var confirmFlash by remember { mutableStateOf(false) }
+
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri != null) imageName = uri.lastPathSegment ?: "Selected image"
-            }
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Scaffold { padding ->
-                    Column(
-                        Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        Text("MultiTool", style = MaterialTheme.typography.headlineLarge)
-                        Text("Your Android bootable-media workshop", style = MaterialTheme.typography.titleMedium)
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("USB image writer", style = MaterialTheme.typography.titleLarge)
-                                Text(imageName)
-                                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Choose image") }
-                                Button(onClick = {
-                                    deviceSummary = "USB devices detected: " + manager.deviceList.size +
-                                        ". USB transport foundation is in place; guided flash flow is next."
-                                }) { Text("Scan USB devices") }
-                                Text(deviceSummary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Text("Coming online", style = MaterialTheme.typography.titleLarge)
-                        listOf(
-                            "ChromeOS recovery + Brunch preparation",
-                            "macOS recovery media",
-                            "OpenCore / Hackintosh EFI builder",
-                            "Multiboot and drive backup"
-                        ).forEach { label ->
-                            Card(Modifier.fillMaxWidth()) { Text(label, Modifier.padding(16.dp)) }
-                        }
-                        Text(
-                            "USB flashing erases the target drive. Always verify the selected device before writing.",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                if (uri != null) {
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: SecurityException) { }
+                    imageUri = uri
+                    imageName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "Selected image"
+                    imageSize = querySize(uri)
+                    status = if (imageSize != null && imageSize!! > 0) {
+                        "Image ready · " + formatBytes(imageSize!!)
+                    } else {
+                        "Could not determine image size. Choose a local file with a known size."
                     }
                 }
             }
+
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Scaffold { padding ->
+                    Column(
+                        Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text("MultiTool", style = MaterialTheme.typography.headlineLarge)
+                        Text("Bootable media, built from Android.", style = MaterialTheme.typography.titleMedium)
+
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("1 · Select disk image", style = MaterialTheme.typography.titleLarge)
+                                Text(imageName, style = MaterialTheme.typography.bodyMedium)
+                                imageSize?.let { Text(formatBytes(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                OutlinedButton(enabled = !isWriting, onClick = { picker.launch(arrayOf("*/*")) }) {
+                                    Text("Choose image")
+                                }
+                            }
+                        }
+
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("2 · USB target", style = MaterialTheme.typography.titleLarge)
+                                    OutlinedButton(enabled = !isWriting, onClick = {
+                                        devices = usbManager.deviceList.values.toList()
+                                        status = if (devices.isEmpty()) "No USB devices detected. Connect a drive using an OTG adapter."
+                                            else "Choose the USB mass-storage device to grant access."
+                                    }) { Text("Refresh") }
+                                }
+                                if (devices.isEmpty()) {
+                                    Text("No USB devices detected. Connect a drive with a USB-C/OTG adapter.")
+                                } else {
+                                    devices.forEach { device ->
+                                        val label = device.productName?.toString()?.takeIf { it.isNotBlank() }
+                                            ?: ("USB device " + device.vendorId + ":" + device.productId)
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            enabled = !isWriting,
+                                            onClick = {
+                                                if (usbManager.hasPermission(device)) {
+                                                    selectedDeviceName = device.deviceName
+                                                    status = "Target selected: " + label
+                                                } else {
+                                                    permissionCallback = { grantedDevice ->
+                                                        if (grantedDevice != null) {
+                                                            selectedDeviceName = grantedDevice.deviceName
+                                                            status = "USB access granted. Target selected: " + label
+                                                        } else status = "USB permission was denied."
+                                                    }
+                                                    val request = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
+                                                        .putExtra(EXTRA_DEVICE_NAME, device.deviceName)
+                                                    val pending = PendingIntent.getBroadcast(
+                                                        this@MainActivity, device.deviceId, request,
+                                                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                                    )
+                                                    usbManager.requestPermission(device, pending)
+                                                    status = "Waiting for Android USB permission…"
+                                                }
+                                            }
+                                        ) {
+                                            Text(if (selectedDeviceName == device.deviceName) "✓ " + label + " · Selected" else label)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("3 · Flash image", style = MaterialTheme.typography.titleLarge)
+                                Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (isWriting) {
+                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                    Text((progress * 100).toInt().toString() + "%")
+                                }
+                                Button(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !isWriting && imageUri != null && (imageSize ?: 0L) > 0L && selectedDeviceName != null,
+                                    onClick = { confirmFlash = true }
+                                ) { Text(if (isWriting) "Writing image…" else "Flash USB drive") }
+                            }
+                        }
+
+                        Text(
+                            "Flashing permanently overwrites the selected USB drive. Keep the phone connected to power and do not disconnect the drive during writing.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text("ChromeOS recovery · Brunch · macOS recovery · OpenCore EFI", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                if (confirmFlash) {
+                    AlertDialog(
+                        onDismissRequest = { confirmFlash = false },
+                        title = { Text("Erase and flash USB drive?") },
+                        text = {
+                            Text("This permanently overwrites the selected USB device with " + imageName +
+                                " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") +
+                                "). Confirm that the target is the correct drive.")
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                confirmFlash = false
+                                val uri = imageUri
+                                val targetName = selectedDeviceName
+                                val size = imageSize
+                                if (uri == null || targetName == null || size == null) return@Button
+                                isWriting = true
+                                progress = 0f
+                                status = "Opening USB device…"
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        val device = usbManager.deviceList[targetName]
+                                            ?: error("The selected USB device was disconnected.")
+                                        check(usbManager.hasPermission(device)) { "USB permission expired. Select the drive again." }
+                                        val connection = usbManager.openDevice(device)
+                                            ?: error("Android could not open the USB device.")
+                                        val result = UsbMassStorageWriter(connection, device).use { writer ->
+                                            val input = contentResolver.openInputStream(uri)
+                                                ?: error("Could not open the selected image.")
+                                            input.use {
+                                                writer.writeImage(it, size) { done, total ->
+                                                    runOnUiThread {
+                                                        progress = if (total > 0) done.toFloat() / total.toFloat() else 0f
+                                                        status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        runOnUiThread {
+                                            progress = 1f
+                                            status = "Flash completed · " + formatBytes(result.bytesWritten) + " written. Safe to eject the drive."
+                                            isWriting = false
+                                        }
+                                    } catch (t: Throwable) {
+                                        runOnUiThread {
+                                            status = "Flash failed: " + (t.message ?: t.javaClass.simpleName) +
+                                                ". The drive may be incomplete; do not boot from it."
+                                            isWriting = false
+                                        }
+                                    }
+                                }
+                            }) { Text("Erase and write") }
+                        },
+                        dismissButton = {
+                            OutlinedButton(onClick = { confirmFlash = false }) { Text("Cancel") }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+
+    private fun querySize(uri: Uri): Long? {
+        val queried = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+        if (queried != null && queried > 0) return queried
+        return try {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length.takeIf { length -> length > 0 } }
+        } catch (_: Exception) { null }
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(permissionReceiver) } catch (_: IllegalArgumentException) { }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val ACTION_USB_PERMISSION = "com.mobilaunch.multitool.USB_PERMISSION"
+        private const val EXTRA_DEVICE_NAME = "usb_device_name"
+
+        private fun formatBytes(bytes: Long): String {
+            if (bytes < 1024) return bytes.toString() + " B"
+            val units = arrayOf("KB", "MB", "GB", "TB")
+            var value = bytes.toDouble()
+            var unit = -1
+            do {
+                value /= 1024.0
+                unit++
+            } while (value >= 1024 && unit < units.lastIndex)
+            return String.format(Locale.US, "%.1f %s", value, units[unit])
         }
     }
 }
