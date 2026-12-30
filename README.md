@@ -6,7 +6,7 @@ Android-native bootable media and recovery toolkit.
 - Android USB host discovery and permission flow.
 - USB Mass Storage Bulk-Only Transport (BOT) writer.
 - SCSI READ CAPACITY, WRITE(10)/WRITE(16), READ(10)/READ(16), and SYNCHRONIZE CACHE.
-- Bounded streaming writes with capacity and sector-alignment checks; the selected USB target identity and freshly queried capacity/sector size are revalidated immediately before writing.
+- Bounded streaming writes with capacity and sector-alignment checks; the selected USB target identity and freshly queried capacity/sector size are revalidated immediately before writing. After image inspection, MultiTool records an exact-size SHA-256 fingerprint and rechecks the entire source immediately before flashing, blocking changed, truncated or extended files.
 - Read-only image inspection validates primary and backup GPT headers, CRC32 checksums and partition-array consistency through seekable file access, decodes legacy MBR primary partitions with bounds checks, detects Android sparse images (which require expansion before raw flashing), and identifies ISO 9660 volume descriptors without assuming an ISO is bootable.
 - Automatic pre-flash inspection blocks malformed GPT/MBR layouts. Android sparse v1 images are streamed into an app-private raw-image cache, with RAW/FILL/DONT_CARE/CRC32 chunk handling, expanded-size limits, checksum validation, and cooperative cancellation checks throughout bounded reads/writes; the expanded image is then inspected, flashed, and read-back verified. Unknown raw formats remain warning-only.
 - Read-back verification with source/device SHA-256 comparison.

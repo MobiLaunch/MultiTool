@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
             var imageUri by remember { mutableStateOf<Uri?>(null) }
             var imageName by remember { mutableStateOf("No image selected") }
             var imageSize by remember { mutableStateOf<Long?>(null) }
+            var imageFingerprint by remember { mutableStateOf<SourceImageFingerprint.Value?>(null) }
             var imageInspection by remember { mutableStateOf<DiskImageInspector.Report?>(null) }
             var inspectingImage by remember { mutableStateOf(false) }
             var devices by remember { mutableStateOf(usbManager.deviceList.values.toList()) }
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
                     } catch (_: SecurityException) { }
                     imageUri = uri
                     imageInspection = null
+                    imageFingerprint = null
                     imageName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "Selected image"
                     imageSize = querySize(uri)
                     status = if (imageSize != null && imageSize!! > 0) {
@@ -206,10 +208,14 @@ class MainActivity : ComponentActivity() {
                                         if (sourceUri != null && sourceSize != null) {
                                             inspectingImage = true
                                             imageInspection = null
+                                            imageFingerprint = null
                                             scope.launch(Dispatchers.IO) {
                                                 try {
                                                     val report = inspectImageUri(sourceUri, sourceSize)
-                                                    runOnUiThread { imageInspection = report; inspectingImage = false }
+                                                    val fingerprint = contentResolver.openInputStream(sourceUri)?.use { input ->
+                                                        SourceImageFingerprint.compute(input, sourceSize)
+                                                    } ?: error("Could not reopen the image to calculate its SHA-256 fingerprint.")
+                                                    runOnUiThread { imageInspection = report; imageFingerprint = fingerprint; inspectingImage = false }
                                                 } catch (t: Throwable) {
                                                     runOnUiThread {
                                                         imageInspection = DiskImageInspector.Report("Unknown", false, "Inspection failed: " + (t.message ?: t.javaClass.simpleName), emptyList(), emptyList())
@@ -219,6 +225,9 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }) { Text(if (inspectingImage) "Inspecting…" else "Inspect image") }
+                                }
+                                imageFingerprint?.let { fingerprint ->
+                                    Text("Source locked · SHA-256 " + fingerprint.sha256, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 }
                                 imageInspection?.let { report ->
                                     Text(report.summary, style = MaterialTheme.typography.bodyMedium,
@@ -277,6 +286,7 @@ class MainActivity : ComponentActivity() {
                                                     runOnUiThread {
                                                         imageUri = Uri.fromFile(file)
                                                         imageInspection = null
+                                                        imageFingerprint = null
                                                         imageName = file.name
                                                         imageSize = file.length()
                                                         status = "Verified Google recovery image · " + formatBytes(file.length())
@@ -469,7 +479,7 @@ class MainActivity : ComponentActivity() {
                                     Button(
                                         modifier = Modifier.weight(1f),
                                         enabled = !isWriting && !inspectingTarget && imageUri != null && (imageSize ?: 0L) > 0L &&
-                                            selectedDeviceName != null && targetCapacity != null &&
+                                            selectedDeviceName != null && targetCapacity != null && imageFingerprint != null &&
                                             (imageSize ?: Long.MAX_VALUE) <= (targetCapacity?.bytes ?: 0L),
                                         onClick = { confirmFlash = true }
                                     ) { Text("Flash USB drive") }
@@ -512,8 +522,9 @@ class MainActivity : ComponentActivity() {
                                 val expectedProductId = selectedProductId
                                 val expectedCapacity = targetCapacity
                                 val size = imageSize
+                                val expectedFingerprint = imageFingerprint
                                 if (uri == null || targetName == null || expectedDeviceId == null ||
-                                    expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null) return@Button
+                                    expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null || expectedFingerprint == null) return@Button
                                 cancelRequested.set(false)
                                 isWriting = true
                                 progress = 0f
@@ -521,6 +532,12 @@ class MainActivity : ComponentActivity() {
                                 scope.launch(Dispatchers.IO) {
                                     var expandedSparseFile: File? = null
                                     try {
+                                        val currentFingerprint = contentResolver.openInputStream(uri)?.use { input ->
+                                            SourceImageFingerprint.compute(input, size)
+                                        } ?: error("Could not reopen the selected image to verify its fingerprint.")
+                                        check(currentFingerprint == expectedFingerprint) {
+                                            "The selected image changed after inspection. Nothing was written; inspect the image again."
+                                        }
                                         val initialInspection = inspectImageUri(uri, size)
                                         if (initialInspection.format == "Android sparse") {
                                             runOnUiThread { status = "Expanding Android sparse image into a verified raw image…" }

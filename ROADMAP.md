@@ -9,8 +9,8 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #81 — PASS** (unit tests + debug APK build).
-- Latest feature commit: [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) — inspect USB target capacity before flashing.
+- Latest verified CI: **Run #82 — PASS** (unit tests + debug APK build).
+- Latest feature commit: [97b01b3](https://github.com/MobiLaunch/MultiTool/commit/97b01b3372618c52d602181ab11dc21ff5cf0cb1) — revalidate USB target identity and live capacity immediately before writing.
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -36,7 +36,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] Raw image, ISO9660/El Torito, GPT/MBR, UDF and Android sparse image inspection.
 - [x] Android sparse v1 RAW/FILL/DONT_CARE/CRC32 expansion with limits and cancellation.
 - [x] Bounded ISO directory traversal for Windows/Linux boot payload detection.
-- [ ] Add robust source fingerprinting (size + timestamps + digest where practical) so the selected image cannot silently change between inspection and write.
+- [x] Capture a full-content SHA-256 fingerprint after inspection; re-read and compare exact size + digest immediately before flashing, blocking changed/truncated/extended sources.
 - [ ] Add archive/image format support policy and safe streaming extraction for required formats (ZIP, gzip, xz and supported disk containers).
 - [ ] Add low-storage preflight, cache budgeting, cleanup after process death, and safe handling of Android storage permission loss.
 - [ ] Add checksum/signature metadata display and provenance warnings; distinguish integrity hashes from authenticated publisher signatures.
@@ -132,7 +132,8 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [97b01b3](https://github.com/MobiLaunch/MultiTool/commit/97b01b3372618c52d602181ab11dc21ff5cf0cb1) | Revalidate USB target identity and live capacity immediately before write | PASS — Android CI run [#82](https://github.com/MobiLaunch/MultiTool/actions/runs/52829195135) |
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | Revalidate USB target identity and live capacity immediately before write; link roadmap from README | CI pending |
+| Next implementation | Lock the selected image with a full SHA-256 fingerprint and revalidate it before destructive writes | CI pending |
