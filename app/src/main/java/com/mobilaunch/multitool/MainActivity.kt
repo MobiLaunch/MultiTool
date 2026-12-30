@@ -47,6 +47,7 @@ import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import com.mobilaunch.multitool.image.DiskImageInspector
 import com.mobilaunch.multitool.image.SparseImageExpander
+import com.mobilaunch.multitool.image.SourceImageFingerprint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -532,12 +533,6 @@ class MainActivity : ComponentActivity() {
                                 scope.launch(Dispatchers.IO) {
                                     var expandedSparseFile: File? = null
                                     try {
-                                        val currentFingerprint = contentResolver.openInputStream(uri)?.use { input ->
-                                            SourceImageFingerprint.compute(input, size)
-                                        } ?: error("Could not reopen the selected image to verify its fingerprint.")
-                                        check(currentFingerprint == expectedFingerprint) {
-                                            "The selected image changed after inspection. Nothing was written; inspect the image again."
-                                        }
                                         val initialInspection = inspectImageUri(uri, size)
                                         if (initialInspection.format == "Android sparse") {
                                             runOnUiThread { status = "Expanding Android sparse image into a verified raw image…" }
@@ -595,6 +590,13 @@ class MainActivity : ComponentActivity() {
                                             }
                                             check(size <= writer.capacity.bytes) {
                                                 "The selected image no longer fits the inspected USB target."
+                                            }
+                                            // Recheck after all preflight/expansion work and immediately before opening the write stream.
+                                            val currentFingerprint = contentResolver.openInputStream(uri)?.use { input ->
+                                                SourceImageFingerprint.compute(input, size)
+                                            } ?: error("Could not reopen the selected image to verify its fingerprint.")
+                                            check(SourceImageFingerprint.matches(expectedFingerprint, currentFingerprint)) {
+                                                "The selected image changed after inspection. Nothing was written; inspect the image again."
                                             }
                                             val writeInput = expandedSparseFile?.let { FileInputStream(it) }
                                                 ?: contentResolver.openInputStream(uri)

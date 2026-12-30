@@ -9,8 +9,8 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #82 — PASS** (unit tests + debug APK build).
-- Latest feature commit: [97b01b3](https://github.com/MobiLaunch/MultiTool/commit/97b01b3372618c52d602181ab11dc21ff5cf0cb1) — revalidate USB target identity and live capacity immediately before writing.
+- Latest verified CI: **Run #82 — PASS** (unit tests + debug APK build); source fingerprint feature is awaiting CI.
+- Latest feature commit: [e66e69d](https://github.com/MobiLaunch/MultiTool/commit/e66e69d42dd9fa81fe2823197d749090ee9a0395) — fingerprint image sources before destructive writes.
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -136,4 +136,5 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | Lock the selected image with a full SHA-256 fingerprint and revalidate it before destructive writes | CI pending |
+| [e66e69d](https://github.com/MobiLaunch/MultiTool/commit/e66e69d42dd9fa81fe2823197d749090ee9a0395) | Capture and compare exact-size source SHA-256; add mismatch/truncation/extension tests | CI pending |
+| Next implementation | Move the source recheck to the final pre-write boundary and wire the fingerprint utility into the activity | CI pending |
