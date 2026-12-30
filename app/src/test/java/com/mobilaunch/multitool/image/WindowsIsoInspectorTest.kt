@@ -220,7 +220,7 @@ class WindowsIsoInspectorTest {
             ByteBuffer.wrap(type2Lvd).order(ByteOrder.LITTLE_ENDIAN)
                 .putShort(442, 1).putShort(444, 7)
             type2Lvd[446] = 0
-            System.arraycopy("*UDF Virtual Partition".toByteArray(Charsets.US_ASCII), 0, type2Lvd, 447, 23)
+            "*UDF Virtual Partition".toByteArray(Charsets.US_ASCII).copyInto(type2Lvd, destinationOffset = 447)
             ByteBuffer.wrap(type2Lvd).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(264, 64).putInt(268, 1)
                 .putShort(8, crc16(type2Lvd, 16, 2032).toShort())
@@ -231,6 +231,8 @@ class WindowsIsoInspectorTest {
                 val result = UdfVolumeInspector.inspect(channel, type2Image.size.toLong())
                 assertEquals(listOf("Type-2 virtual partition map"), result.unsupportedPartitionMaps)
                 assertNull(result.rootDirectoryOffset)
+                val report = WindowsIsoInspector.inspect(channel, type2Image.size.toLong())
+                assertTrue(report.warnings.any { it.contains("Type-2 virtual partition map") })
             }
         } finally { Files.deleteIfExists(file) }
     }
