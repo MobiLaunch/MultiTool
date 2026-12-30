@@ -191,6 +191,31 @@ class UsbMassStorageWriter(
         return Fat32FatTableWriter.write(layout, writes, ::writeBlocks, ::readBlocks, ::synchronizeCache, shouldCancel, onProgress)
     }
 
+    /** Executes the validated Windows FAT32 write sequence on this USB target. */
+    fun writeWindowsFat32Media(
+        layout: Fat32Formatter.Layout,
+        metadataWrites: List<PartitionTableImage.SectorWrite>,
+        manifest: com.mobilaunch.multitool.image.WindowsFileCopyPlanner.Plan,
+        allocation: Fat32FileAllocation.Allocation,
+        directories: Fat32DirectoryTreePlanner.Plan,
+        openSource: (com.mobilaunch.multitool.image.WindowsFileCopyPlanner.PlannedFile) -> InputStream,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
+    ): Fat32WindowsMediaPipeline.Result {
+        check(!closed) { "Writer is closed." }
+        require(layout.bytesPerSector == capacity.blockSize) {
+            "FAT32 sector size does not match the USB logical sector size."
+        }
+        return Fat32WindowsMediaPipeline.execute(
+            layout, metadataWrites, manifest, allocation, directories, openSource,
+            formatVolume = { l, writes, cancel, progress -> formatFat32(l, writes, cancel, progress) },
+            writeFile = { l, file, input, cancel, progress -> writeFat32File(l, file, input, cancel, progress) },
+            commitDirectories = { l, plan, cancel, progress -> commitFat32DirectoryTree(l, plan, cancel, progress) },
+            shouldCancel = shouldCancel,
+            onProgress = onProgress
+        )
+    }
+
     /**
      * Initializes a planned FAT32 volume using bounded USB transfers. Both FAT copies and
      * the root-directory cluster are zeroed and read back before boot metadata is committed.
