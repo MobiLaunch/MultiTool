@@ -28,6 +28,14 @@ class UsbMassStorageWriterTest {
         assertEquals(512L, UsbMassStorageWriter.alignedTransferSize(1, 512))
     }
 
+    @Test fun identicalReadBackBytesPassVerificationComparison() {
+        assertEquals(true, UsbMassStorageWriter.digestBytesMatch("image".toByteArray(), "image".toByteArray()))
+    }
+
+    @Test fun corruptedReadBackBytesFailVerificationComparison() {
+        assertEquals(false, UsbMassStorageWriter.digestBytesMatch("image".toByteArray(), "imAge".toByteArray()))
+    }
+
     @Test fun emptyImageIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             UsbMassStorageWriter.alignedTransferSize(0, 512)
