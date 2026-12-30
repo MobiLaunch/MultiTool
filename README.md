@@ -7,7 +7,7 @@ Android-native bootable media and recovery toolkit.
 - USB Mass Storage Bulk-Only Transport (BOT) writer.
 - SCSI READ CAPACITY, WRITE(10)/WRITE(16), READ(10)/READ(16), and SYNCHRONIZE CACHE.
 - Bounded streaming writes with capacity and sector-alignment checks.
-- Read-only image inspection validates primary GPT metadata and partition-array CRC32, decodes legacy MBR primary partitions with bounds checks, detects Android sparse images (which require expansion before raw flashing), and identifies ISO 9660 volume descriptors without assuming an ISO is bootable.
+- Read-only image inspection validates primary and backup GPT headers, CRC32 checksums and partition-array consistency through seekable file access, decodes legacy MBR primary partitions with bounds checks, detects Android sparse images (which require expansion before raw flashing), and identifies ISO 9660 volume descriptors without assuming an ISO is bootable.
 - Automatic pre-flash image inspection blocks recognized malformed GPT/MBR layouts and Android sparse images that have not been expanded; unknown raw formats remain warning-only.
 - Read-back verification with source/device SHA-256 comparison.
 - Official Google ChromeOS and ChromeOS Flex recovery catalog search by model, manufacturer, board, and version.

@@ -5,6 +5,9 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.util.zip.CRC32
 
 class DiskImageInspectorTest {
@@ -26,6 +29,53 @@ class DiskImageInspectorTest {
         assertTrue(report.summary.contains("CRC32"))
     }
 
+
+
+    @Test fun validatesBackupGptHeaderAndPartitionArray() {
+        val image = makeGptWithBackup()
+        val file = Files.createTempFile("multitool-gpt-valid", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertTrue(report.summary + "; warnings=" + report.warnings, report.valid)
+                assertTrue(report.summary.contains("backup GPT"))
+                assertTrue(report.warnings.none { it.contains("Backup GPT") })
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun rejectsCorruptBackupGptHeader() {
+        val image = makeGptWithBackup()
+        image[99 * 512 + 20] = (image[99 * 512 + 20].toInt() xor 1).toByte()
+        val file = Files.createTempFile("multitool-gpt-bad-header", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertFalse(report.valid)
+                assertTrue(report.summary.contains("Backup GPT header CRC32"))
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun rejectsBackupPartitionArrayMismatch() {
+        val image = makeGptWithBackup()
+        image[98 * 512 + 40] = (image[98 * 512 + 40].toInt() xor 1).toByte()
+        val backupHeader = ByteBuffer.wrap(image, 99 * 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        val backupEntries = image.copyOfRange(98 * 512, 98 * 512 + 512)
+        backupHeader.putInt(88, CRC32().apply { update(backupEntries) }.value.toInt())
+        refreshHeaderCrc(image, 99 * 512)
+        val file = Files.createTempFile("multitool-gpt-mismatch", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertFalse(report.valid)
+                assertTrue(report.summary.contains("partition-entry arrays differ"))
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
 
     @Test fun detectsAndroidSparseImageAndMarksItUnsafeForRawFlash() {
         val image = ByteArray(4096)
@@ -118,6 +168,29 @@ class DiskImageInspectorTest {
         val headerCrc = CRC32().apply { update(header, 0, header.size) }.value.toInt()
         ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(512 + 16, headerCrc)
         return image
+    }
+
+
+    private fun makeGptWithBackup(): ByteArray {
+        val image = makeGpt()
+        val primaryHeader = ByteBuffer.wrap(image, 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        primaryHeader.putLong(48, 97L)
+        refreshHeaderCrc(image, 512)
+        System.arraycopy(image, 2 * 512, image, 98 * 512, 512)
+        val backup = ByteBuffer.wrap(image, 99 * 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        System.arraycopy(image, 512, image, 99 * 512, 512)
+        backup.putLong(24, 99L)
+        backup.putLong(32, 1L)
+        backup.putLong(72, 98L)
+        refreshHeaderCrc(image, 99 * 512)
+        return image
+    }
+
+    private fun refreshHeaderCrc(image: ByteArray, offset: Int) {
+        val size = ByteBuffer.wrap(image, offset, 512).slice().order(ByteOrder.LITTLE_ENDIAN).getInt(12)
+        for (i in offset + 16..offset + 19) image[i] = 0
+        val value = CRC32().apply { update(image, offset, size) }.value.toInt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(offset + 16, value)
     }
 
     private fun putGuid(target: ByteArray, offset: Int, guid: String) {

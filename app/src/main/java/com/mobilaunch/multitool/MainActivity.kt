@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.io.File
+import java.io.FileInputStream
 
 class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
@@ -442,9 +443,11 @@ class MainActivity : ComponentActivity() {
                                 status = "Opening USB device…"
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val preflightInput = contentResolver.openInputStream(uri)
-                                            ?: error("Could not open the selected image for safety inspection.")
-                                        val preflight = preflightInput.use { DiskImageInspector.inspect(it, size) }
+                                        val preflight = contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                                            FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
+                                                DiskImageInspector.inspect(channel, size)
+                                            }
+                                        } ?: error("Could not open the selected image for safety inspection.")
                                         if (!preflight.valid && preflight.format != "Unknown") {
                                             error("Flash blocked by image safety check: " + preflight.summary)
                                         }

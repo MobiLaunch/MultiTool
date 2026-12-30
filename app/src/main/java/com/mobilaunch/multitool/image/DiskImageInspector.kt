@@ -3,6 +3,7 @@ package com.mobilaunch.multitool.image
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.util.Locale
 import java.util.zip.CRC32
 
@@ -69,6 +70,82 @@ object DiskImageInspector {
         return Report("GPT", true, "Valid primary GPT · " + partitions.size + " partition(s) · " + recognized + " recognized EFI/ChromeOS partition(s).", partitions, warnings)
     }
 
+
+
+    /**
+     * Seekable inspection used for SAF-backed files. Unlike the InputStream overload,
+     * this validates the backup GPT at the final LBA without loading the full image.
+     */
+    fun inspect(channel: FileChannel, imageSize: Long): Report {
+        require(imageSize >= SECTOR.toLong()) { "Image is too small to contain a partition table." }
+        val prefixLength = minOf(imageSize, MAX_BYTES.toLong()).toInt()
+        val prefix = readAt(channel, 0L, prefixLength)
+            ?: throw IllegalArgumentException("Could not read the image prefix.")
+        val primary = inspect(prefix.inputStream(), imageSize)
+        if (primary.format != "GPT" || !primary.valid) return primary
+        val sectors = imageSize / SECTOR
+        if (imageSize % SECTOR != 0L || sectors < 3L) return invalid("GPT image size is not sector-aligned.")
+        val lastLba = sectors - 1L
+        val primaryHeader = readAt(channel, SECTOR.toLong(), SECTOR)
+            ?: return invalid("Could not read the primary GPT header.")
+        val h = ByteBuffer.wrap(primaryHeader).order(ByteOrder.LITTLE_ENDIAN)
+        val headerSize = h.getInt(12)
+        val primaryBackupLba = h.getLong(32)
+        val firstUsable = h.getLong(40)
+        val lastUsable = h.getLong(48)
+        val primaryEntriesLba = h.getLong(72)
+        val entryCount = h.getInt(80)
+        val entrySize = h.getInt(84)
+        val entryLength = entryCount.toLong() * entrySize.toLong()
+        if (primaryBackupLba != lastLba) return invalid("Primary GPT backup-header pointer does not reference the final image sector.")
+        if (entryLength <= 0L || entryLength > MAX_BYTES || primaryEntriesLba < 2L) return invalid("Primary GPT entry array dimensions or location are invalid.")
+        val primaryEntriesOffset = primaryEntriesLba * SECTOR
+        if (primaryEntriesOffset < 0L || primaryEntriesOffset + entryLength > imageSize) return invalid("Primary GPT entry array is outside the image.")
+        val primaryEntries = readAt(channel, primaryEntriesOffset, entryLength.toInt())
+            ?: return invalid("Could not read the primary GPT entry array.")
+        val backupHeaderOffset = lastLba * SECTOR
+        val backupHeader = readAt(channel, backupHeaderOffset, SECTOR)
+            ?: return invalid("Backup GPT header is missing.")
+        if (String(backupHeader, 0, 8, Charsets.US_ASCII) != "EFI PART") return invalid("Backup GPT header signature is missing.")
+        val b = ByteBuffer.wrap(backupHeader).order(ByteOrder.LITTLE_ENDIAN)
+        val backupHeaderSize = b.getInt(12)
+        if (backupHeaderSize !in 92..SECTOR) return invalid("Backup GPT header size is invalid.")
+        val expectedHeaderCrc = b.getInt(16).toLong() and 0xffffffffL
+        val backupHeaderForCrc = backupHeader.copyOfRange(0, backupHeaderSize)
+        for (i in 16..19) backupHeaderForCrc[i] = 0
+        if (crc(backupHeaderForCrc) != expectedHeaderCrc) return invalid("Backup GPT header CRC32 does not match.")
+        if (b.getLong(24) != lastLba || b.getLong(32) != 1L) return invalid("Backup GPT current/backup LBA pointers are inconsistent.")
+        if (b.getLong(40) != firstUsable || b.getLong(48) != lastUsable) return invalid("Primary and backup GPT usable-LBA ranges differ.")
+        if (!primaryHeader.copyOfRange(56, 72).contentEquals(backupHeader.copyOfRange(56, 72))) return invalid("Primary and backup GPT disk GUIDs differ.")
+        if (b.getInt(80) != entryCount || b.getInt(84) != entrySize) return invalid("Primary and backup GPT entry dimensions differ.")
+        val backupEntriesLba = b.getLong(72)
+        val backupEntriesOffset = backupEntriesLba * SECTOR
+        if (backupEntriesLba <= 1L || backupEntriesOffset < 0L ||
+            backupEntriesOffset + entryLength > backupHeaderOffset || backupEntriesOffset < lastUsable * SECTOR) {
+            return invalid("Backup GPT entry array is outside its reserved location.")
+        }
+        val backupEntries = readAt(channel, backupEntriesOffset, entryLength.toInt())
+            ?: return invalid("Backup GPT partition-entry array is missing.")
+        val expectedEntriesCrc = b.getInt(88).toLong() and 0xffffffffL
+        if (crc(backupEntries) != expectedEntriesCrc) return invalid("Backup GPT partition-entry array CRC32 does not match.")
+        if (!primaryEntries.contentEquals(backupEntries)) return invalid("Primary and backup GPT partition-entry arrays differ.")
+        return primary.copy(
+            summary = primary.summary.replace("Valid primary GPT", "Valid primary and backup GPT"),
+            warnings = primary.warnings.filterNot { it.contains("Backup GPT header LBA is outside") }
+        )
+    }
+
+    private fun readAt(channel: FileChannel, position: Long, length: Int): ByteArray? {
+        if (position < 0L || length < 0) return null
+        val buffer = ByteBuffer.allocate(length)
+        var offset = position
+        while (buffer.hasRemaining()) {
+            val count = channel.read(buffer, offset)
+            if (count <= 0) return null
+            offset += count
+        }
+        return buffer.array()
+    }
 
     private fun detectNonRawFormat(bytes: ByteArray, imageSize: Long): Report? {
         if (bytes.size >= 28 && ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int == 0xed26ff3a.toInt()) {
