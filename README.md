@@ -6,7 +6,7 @@ Android-native bootable media and recovery toolkit.
 - Android USB host discovery and permission flow.
 - USB Mass Storage Bulk-Only Transport (BOT) writer.
 - SCSI READ CAPACITY, WRITE(10)/WRITE(16), READ(10)/READ(16), and SYNCHRONIZE CACHE.
-- Bounded streaming writes with capacity and sector-alignment checks.
+- Bounded streaming writes with capacity and sector-alignment checks; the selected USB target identity and freshly queried capacity/sector size are revalidated immediately before writing.
 - Read-only image inspection validates primary and backup GPT headers, CRC32 checksums and partition-array consistency through seekable file access, decodes legacy MBR primary partitions with bounds checks, detects Android sparse images (which require expansion before raw flashing), and identifies ISO 9660 volume descriptors without assuming an ISO is bootable.
 - Automatic pre-flash inspection blocks malformed GPT/MBR layouts. Android sparse v1 images are streamed into an app-private raw-image cache, with RAW/FILL/DONT_CARE/CRC32 chunk handling, expanded-size limits, checksum validation, and cooperative cancellation checks throughout bounded reads/writes; the expanded image is then inspected, flashed, and read-back verified. Unknown raw formats remain warning-only.
 - Read-back verification with source/device SHA-256 comparison.
@@ -20,6 +20,10 @@ Android-native bootable media and recovery toolkit.
 ## Android sparse image expansion
 
 Android sparse v1 images are expanded automatically before flashing. The expander streams RAW, FILL, and DONT_CARE chunks, validates optional per-chunk and final CRC32 checksums, rejects malformed/truncated layouts and unexpected trailing data, and enforces a 64 GiB expanded-size ceiling. DONT_CARE regions are materialized as zero-filled bytes so the output is a complete raw image. The expanded image is stored temporarily in app-private cache, then goes through the normal GPT/MBR preflight and USB read-back SHA-256 verification. Temporary expanded files are deleted after success or failure. This is a streaming conversion; it does not require the expanded image to fit in memory.
+
+## Project roadmap
+
+See [ROADMAP.md](ROADMAP.md) for the full multi-OS completion checklist and per-commit progress log. The roadmap is updated in the same commit as each implementation change.
 
 ## Build
 Requires JDK 17 and Android SDK 35.

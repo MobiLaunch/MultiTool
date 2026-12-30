@@ -24,7 +24,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] SCSI REQUEST SENSE diagnostics and BOT phase-error reporting.
 - [x] Pre-flash image inspection and GPT/MBR bounds/CRC validation.
 - [x] Read selected target capacity/sector size before enabling Flash; reject oversized images.
-- [ ] Revalidate the exact physical target identity and capacity immediately before the destructive write.
+- [x] Revalidate the selected USB device ID/vendor/product and freshly queried capacity/sector size immediately before the destructive write.
 - [ ] Handle USB detach/re-attach, permission revocation, transport timeouts, short transfers, and device resets without leaving the UI stuck.
 - [ ] Make cancellation and failure cleanup deterministic; sync/close safely and clearly mark partially written media unusable.
 - [ ] Add write-session state, elapsed time, throughput, stage-specific progress, and actionable recovery diagnostics.
@@ -133,4 +133,6 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | Commit | Change | CI / validation |
 |---|---|---|
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
-| Initial roadmap | Added this completion checklist and per-commit tracking rule | CI pending |
+| [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
+
+| Next implementation | Revalidate USB target identity and live capacity immediately before write; link roadmap from README | CI pending |

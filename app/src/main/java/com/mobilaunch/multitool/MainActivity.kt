@@ -89,6 +89,9 @@ class MainActivity : ComponentActivity() {
             var inspectingImage by remember { mutableStateOf(false) }
             var devices by remember { mutableStateOf(usbManager.deviceList.values.toList()) }
             var selectedDeviceName by remember { mutableStateOf<String?>(null) }
+            var selectedDeviceId by remember { mutableStateOf<Int?>(null) }
+            var selectedVendorId by remember { mutableStateOf<Int?>(null) }
+            var selectedProductId by remember { mutableStateOf<Int?>(null) }
             var targetCapacity by remember { mutableStateOf<UsbMassStorageWriter.Capacity?>(null) }
             var inspectingTarget by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
@@ -98,6 +101,10 @@ class MainActivity : ComponentActivity() {
             var confirmFlash by remember { mutableStateOf(false) }
 
             fun inspectTarget(device: UsbDevice, label: String) {
+                selectedDeviceName = device.deviceName
+                selectedDeviceId = device.deviceId
+                selectedVendorId = device.vendorId
+                selectedProductId = device.productId
                 targetCapacity = null
                 inspectingTarget = true
                 status = "Checking USB media capacity and logical sector size…"
@@ -386,6 +393,9 @@ class MainActivity : ComponentActivity() {
                                         devices = usbManager.deviceList.values.toList()
                                         if (selectedDeviceName !in devices.map { it.deviceName }) {
                                             selectedDeviceName = null
+                                            selectedDeviceId = null
+                                            selectedVendorId = null
+                                            selectedProductId = null
                                             targetCapacity = null
                                         }
                                         status = if (devices.isEmpty()) "No USB devices detected. Connect a drive using an OTG adapter."
@@ -497,8 +507,13 @@ class MainActivity : ComponentActivity() {
                                 confirmFlash = false
                                 val uri = imageUri
                                 val targetName = selectedDeviceName
+                                val expectedDeviceId = selectedDeviceId
+                                val expectedVendorId = selectedVendorId
+                                val expectedProductId = selectedProductId
+                                val expectedCapacity = targetCapacity
                                 val size = imageSize
-                                if (uri == null || targetName == null || size == null) return@Button
+                                if (uri == null || targetName == null || expectedDeviceId == null ||
+                                    expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null) return@Button
                                 cancelRequested.set(false)
                                 isWriting = true
                                 progress = 0f
@@ -551,9 +566,19 @@ class MainActivity : ComponentActivity() {
                                         val device = usbManager.deviceList[targetName]
                                             ?: error("The selected USB device was disconnected.")
                                         check(usbManager.hasPermission(device)) { "USB permission expired. Select the drive again." }
+                                        check(device.deviceId == expectedDeviceId && device.vendorId == expectedVendorId &&
+                                            device.productId == expectedProductId) {
+                                            "The USB target identity changed after inspection. Select and inspect the drive again."
+                                        }
                                         val connection = usbManager.openDevice(device)
                                             ?: error("Android could not open the USB device.")
                                         val results = UsbMassStorageWriter(connection, device).use { writer ->
+                                            check(writer.capacity == expectedCapacity) {
+                                                "The USB target capacity or sector size changed after inspection. Nothing was written; inspect the drive again."
+                                            }
+                                            check(size <= writer.capacity.bytes) {
+                                                "The selected image no longer fits the inspected USB target."
+                                            }
                                             val writeInput = expandedSparseFile?.let { FileInputStream(it) }
                                                 ?: contentResolver.openInputStream(uri)
                                                 ?: error("Could not reopen the selected image for writing.")
