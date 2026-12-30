@@ -148,26 +148,6 @@ class UsbMassStorageWriter(
         return parseReadCapacity16(extended)
     }
 
-    internal fun parseReadCapacity10(data: ByteArray): Capacity? {
-        require(data.size >= 8) { "READ CAPACITY(10) response is truncated." }
-        val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
-        val lastLba = bb.int.toLong() and 0xffff_ffffL
-        if (lastLba == 0xffff_ffffL) return null
-        val blockSize = bb.int
-        require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
-        return Capacity(Math.addExact(lastLba, 1L), blockSize)
-    }
-
-    internal fun parseReadCapacity16(data: ByteArray): Capacity {
-        require(data.size >= 12) { "READ CAPACITY(16) response is truncated." }
-        val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
-        val lastLba = bb.long
-        require(lastLba >= 0L) { "USB capacity exceeds the supported address range." }
-        val blockSize = bb.getInt(8)
-        require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
-        return Capacity(Math.addExact(lastLba, 1L), blockSize)
-    }
-
     private fun writeBlocks(lba: Long, blocks: Int, data: ByteArray, length: Int) {
         val cdb = if (lba <= 0xffff_ffffL && blocks <= 0xffff) {
             ByteArray(10).also {
@@ -259,6 +239,26 @@ class UsbMassStorageWriter(
         private const val CHUNK_BYTES = 16 * 1024
 
         internal fun digestBytesMatch(source: ByteArray, device: ByteArray): Boolean = MessageDigest.isEqual(source, device)
+
+        internal fun parseReadCapacity10(data: ByteArray): Capacity? {
+            require(data.size >= 8) { "READ CAPACITY(10) response is truncated." }
+            val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
+            val lastLba = bb.int.toLong() and 0xffff_ffffL
+            if (lastLba == 0xffff_ffffL) return null
+            val blockSize = bb.int
+            require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
+            return Capacity(Math.addExact(lastLba, 1L), blockSize)
+        }
+
+        internal fun parseReadCapacity16(data: ByteArray): Capacity {
+            require(data.size >= 12) { "READ CAPACITY(16) response is truncated." }
+            val bb = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
+            val lastLba = bb.long
+            require(lastLba >= 0L) { "USB capacity exceeds the supported address range." }
+            val blockSize = bb.getInt(8)
+            require(blockSize in 256..65536) { "Unsupported logical sector size: " + blockSize }
+            return Capacity(Math.addExact(lastLba, 1L), blockSize)
+        }
 
         internal fun alignedTransferSize(imageSize: Long, blockSize: Int): Long {
             require(imageSize > 0) { "Image is empty." }
