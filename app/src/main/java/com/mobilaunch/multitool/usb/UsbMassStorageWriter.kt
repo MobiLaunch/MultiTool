@@ -48,8 +48,8 @@ class UsbMassStorageWriter(
         try {
             capacity = readCapacity()
         } catch (t: Throwable) {
-            connection.releaseInterface(intf)
-            connection.close()
+            runCatching { releaseAndClose({ connection.releaseInterface(intf) }, { connection.close() }) }
+                .exceptionOrNull()?.let(t::addSuppressed)
             throw t
         }
     }
@@ -84,10 +84,14 @@ class UsbMassStorageWriter(
             onProgress(sourceRead, imageSize)
         }
         checkCancelled(shouldCancel)
-        } catch (cancelled: CancellationException) {
-            // Flush any completed sectors before returning; the image remains partial and must not be booted.
-            runCatching { if (transferred > 0L) synchronizeCache() }
-            throw cancelled
+        } catch (failure: Throwable) {
+            // Best-effort flush on every interrupted/failed write; preserve the original failure.
+            // A successful flush does not make a partial image bootable.
+            if (transferred > 0L) {
+                runCatching { synchronizeCache() }
+                    .exceptionOrNull()?.let(failure::addSuppressed)
+            }
+            throw failure
         }
         synchronizeCache()
         return WriteResult(sourceRead, capacity.bytes)
@@ -256,12 +260,27 @@ class UsbMassStorageWriter(
     override fun close() {
         if (!closed) {
             closed = true
-            connection.releaseInterface(intf)
-            connection.close()
+            releaseAndClose({ connection.releaseInterface(intf) }, { connection.close() })
         }
     }
 
     companion object {
+        /** Always close the connection even if releasing the claimed interface fails. */
+        internal fun releaseAndClose(release: () -> Unit, close: () -> Unit) {
+            var failure: Throwable? = null
+            try {
+                release()
+            } catch (t: Throwable) {
+                failure = t
+            }
+            try {
+                close()
+            } catch (t: Throwable) {
+                if (failure == null) failure = t else failure.addSuppressed(t)
+            }
+            failure?.let { throw it }
+        }
+
         private const val CHUNK_BYTES = 16 * 1024
 
         internal data class SenseInfo(val key: Int, val asc: Int, val ascq: Int)

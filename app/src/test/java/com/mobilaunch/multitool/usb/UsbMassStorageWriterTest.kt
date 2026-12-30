@@ -105,6 +105,33 @@ class UsbMassStorageWriterTest {
             UsbMassStorageWriter.formatScsiFailure(null))
     }
 
+
+    @Test fun connectionCloseRunsWhenInterfaceReleaseFails() {
+        var closeCalled = false
+        val releaseFailure = IllegalStateException("release failed")
+        val thrown = assertThrows(IllegalStateException::class.java) {
+            UsbMassStorageWriter.releaseAndClose(
+                { throw releaseFailure },
+                { closeCalled = true }
+            )
+        }
+        assertEquals(true, closeCalled)
+        assertEquals("release failed", thrown.message)
+    }
+
+    @Test fun cleanupFailureIsSuppressedWithoutReplacingReleaseFailure() {
+        val releaseFailure = IllegalStateException("release failed")
+        val closeFailure = IllegalArgumentException("close failed")
+        val thrown = assertThrows(IllegalStateException::class.java) {
+            UsbMassStorageWriter.releaseAndClose(
+                { throw releaseFailure },
+                { throw closeFailure }
+            )
+        }
+        assertEquals(1, thrown.suppressed.size)
+        assertEquals(closeFailure, thrown.suppressed[0])
+    }
+
     @Test fun emptyImageIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             UsbMassStorageWriter.alignedTransferSize(0, 512)

@@ -9,8 +9,8 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #82 — PASS** (unit tests + debug APK build); source fingerprint feature is awaiting CI.
-- Latest feature commit: [e66e69d](https://github.com/MobiLaunch/MultiTool/commit/e66e69d42dd9fa81fe2823197d749090ee9a0395) — fingerprint image sources before destructive writes.
+- Latest verified CI: **Run #83 — PASS** (unit tests + debug APK build).
+- Latest feature commit: [0f670d8](https://github.com/MobiLaunch/MultiTool/commit/0f670d8b06eeb22cc045fad8405e44ab36266d56) — recheck image fingerprint at final write boundary.
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -26,7 +26,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] Read selected target capacity/sector size before enabling Flash; reject oversized images.
 - [x] Revalidate the selected USB device ID/vendor/product and freshly queried capacity/sector size immediately before the destructive write.
 - [ ] Handle USB detach/re-attach, permission revocation, transport timeouts, short transfers, and device resets without leaving the UI stuck.
-- [ ] Make cancellation and failure cleanup deterministic; sync/close safely and clearly mark partially written media unusable.
+- [~] Cancellation and failure cleanup now best-effort flush completed sectors on every interrupted write, preserve the original error if flushing fails, always close the USB connection even if interface release fails, and request cancellation when the activity is destroyed. Physical detach/timeout testing and more complete operation-state recovery remain.
 - [ ] Add write-session state, elapsed time, throughput, stage-specific progress, and actionable recovery diagnostics.
 - [ ] Add physical-device validation for common USB-A/USB-C OTG adapters, flash drives, SSD enclosures, sector sizes, and large-capacity media.
 
@@ -132,9 +132,10 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [0f670d8](https://github.com/MobiLaunch/MultiTool/commit/0f670d8b06eeb22cc045fad8405e44ab36266d56) | Recheck full source fingerprint at final pre-write boundary; wire utility into flash path | PASS — Android CI run [#83](https://github.com/MobiLaunch/MultiTool/actions/runs/52829962026) |
+| [e66e69d](https://github.com/MobiLaunch/MultiTool/commit/e66e69d42dd9fa81fe2823197d749090ee9a0395) | Capture and compare exact-size source SHA-256; add mismatch/truncation/extension tests | PASS — Android CI run [#83](https://github.com/MobiLaunch/MultiTool/actions/runs/52829962026) |
 | [97b01b3](https://github.com/MobiLaunch/MultiTool/commit/97b01b3372618c52d602181ab11dc21ff5cf0cb1) | Revalidate USB target identity and live capacity immediately before write | PASS — Android CI run [#82](https://github.com/MobiLaunch/MultiTool/actions/runs/52829195135) |
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| [e66e69d](https://github.com/MobiLaunch/MultiTool/commit/e66e69d42dd9fa81fe2823197d749090ee9a0395) | Capture and compare exact-size source SHA-256; add mismatch/truncation/extension tests | CI pending |
-| Next implementation | Move the source recheck to the final pre-write boundary and wire the fingerprint utility into the activity | CI pending |
+| Next implementation | Harden USB interruption cleanup, guaranteed connection close, and lifecycle cancellation | CI pending |

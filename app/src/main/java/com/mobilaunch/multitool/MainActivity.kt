@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
     private var permissionCallback: ((UsbDevice?) -> Unit)? = null
+    private var activeOperationCancel: AtomicBoolean? = null
 
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -527,6 +528,7 @@ class MainActivity : ComponentActivity() {
                                 if (uri == null || targetName == null || expectedDeviceId == null ||
                                     expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null || expectedFingerprint == null) return@Button
                                 cancelRequested.set(false)
+                                activeOperationCancel = cancelRequested
                                 isWriting = true
                                 progress = 0f
                                 status = "Opening USB device…"
@@ -642,6 +644,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                             isWriting = false
                                         }
+                                    } finally {
+                                        if (activeOperationCancel === cancelRequested) activeOperationCancel = null
                                     }
                                 }
                             }) { Text("Erase and write") }
@@ -671,6 +675,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // Activity teardown must request cancellation; the writer checks between bounded USB transfers.
+        activeOperationCancel?.set(true)
         try { unregisterReceiver(permissionReceiver) } catch (_: IllegalArgumentException) { }
         super.onDestroy()
     }
