@@ -202,12 +202,7 @@ class DiskImageInspectorTest {
         return image
     }
 
-    private fun refreshHeaderCrc(image: ByteArray, offset: Int) {
-        val size = ByteBuffer.wrap(image, offset, 512).slice().order(ByteOrder.LITTLE_ENDIAN).getInt(12)
-        for (i in offset + 16..offset + 19) image[i] = 0
-        val value = CRC32().apply { update(image, offset, size) }.value.toInt()
-        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(offset + 16, value)
-    }
+
 
     private fun putGuid(target: ByteArray, offset: Int, guid: String) {
         val parts = guid.split("-")
