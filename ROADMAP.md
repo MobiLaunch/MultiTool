@@ -9,7 +9,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #99 — PASS** (unit tests + debug APK build; FAT32 geometry hardening).
+- Latest verified CI: **Run #99 — PASS** (unit tests + debug APK build; FAT32 geometry hardening). Run #100 failed on an incorrect expected LBA in a new large-LBA unit test; implementation compiled successfully. Corrected expectation is in the next commit; CI pending.
 - Latest verified implementation: [b54f7bf](https://github.com/MobiLaunch/MultiTool/commit/b54f7bfa7cc0d9ad400249088f984388580f04f9) — FAT32 geometry hardening and roadmap tracking; CI run [#99](https://github.com/MobiLaunch/MultiTool/actions/runs/52833692219) PASS.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.
@@ -149,4 +149,5 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
+| [83064f6](https://github.com/MobiLaunch/MultiTool/commit/83064f6f7adb5cd1d208696a29892d2deb6566e6) | Add bounded FAT32 USB initialization and read-back checks; run #100 exposed an incorrect large-LBA test expectation | FAILED — Android CI run [#100](https://github.com/MobiLaunch/MultiTool/actions/runs/52834229935); corrected in follow-up, CI pending |
 | Next implementation | Add Windows installer file-copy/WIM-splitting pipeline and connect it to the initialized FAT32 volume | In progress |

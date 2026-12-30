@@ -165,8 +165,8 @@ class UsbMassStorageWriterTest {
             volumeId = 1L
         )
         val ranges = UsbMassStorageWriter.fat32InitializationZeroRanges(layout)
-        assertEquals(4_000_010_032L, ranges[0].startLba)
-        assertEquals(4_000_020_032L, ranges[1].startLba)
+        assertEquals(4_000_000_032L, ranges[0].startLba)
+        assertEquals(4_000_010_032L, ranges[1].startLba)
     }
 
     @Test fun partitionMetadataWritesBackupFirstAndProtectiveMbrLast() {
