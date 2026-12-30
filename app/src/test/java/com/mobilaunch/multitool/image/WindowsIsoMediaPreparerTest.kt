@@ -18,6 +18,7 @@ class WindowsIsoMediaPreparerTest {
     private fun files(installSize: Long = 1024L) = listOf(
         WindowsFileCopyPlanner.SourceFile("BOOTMGR", 512L),
         WindowsFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 512L),
+        WindowsFileCopyPlanner.SourceFile("EFI/MICROSOFT/BOOT/BCD", 512L),
         WindowsFileCopyPlanner.SourceFile("SOURCES/BOOT.WIM", 2048L),
         WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", installSize)
     )
@@ -26,8 +27,8 @@ class WindowsIsoMediaPreparerTest {
         val result = WindowsIsoMediaPreparer.prepare(files(), layout(), safetyReserveBytes = 0L)
         assertTrue("Unexpected preparation result: $result", result is WindowsIsoMediaPreparer.Result.Ready)
         val ready = result as WindowsIsoMediaPreparer.Result.Ready
-        assertEquals(4, ready.manifest.files.size)
-        assertEquals(4, ready.allocation.files.size)
+        assertEquals(5, ready.manifest.files.size)
+        assertEquals(5, ready.allocation.files.size)
         assertTrue(ready.directories.directories.any { it.path == "SOURCES" })
         assertTrue(ready.directories.directories.any { it.path == "EFI/BOOT" })
         assertTrue(ready.directories.fatSectorWrites.isNotEmpty())

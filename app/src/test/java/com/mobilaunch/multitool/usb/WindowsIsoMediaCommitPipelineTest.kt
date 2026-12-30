@@ -10,6 +10,7 @@ class WindowsIsoMediaCommitPipelineTest {
         val files = listOf(
             WindowsFileCopyPlanner.SourceFile("BOOTMGR", 512L),
             WindowsFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 512L),
+            WindowsFileCopyPlanner.SourceFile("EFI/MICROSOFT/BOOT/BCD", 512L),
             WindowsFileCopyPlanner.SourceFile("SOURCES/BOOT.WIM", 2048L),
             WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", 1024L)
         )
