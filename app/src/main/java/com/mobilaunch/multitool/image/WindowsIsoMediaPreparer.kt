@@ -44,6 +44,18 @@ object WindowsIsoMediaPreparer {
                 "ISO catalog does not contain the required Windows setup payload and boot files."
             }
 
+            val oversizedWim = sourceFiles.filter {
+                it.path.substringAfterLast('/').equals("install.wim", true) &&
+                    it.sizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
+            }.map { it.path }
+            if (oversizedWim.isNotEmpty()) return Result.RequiresWimSplit(oversizedWim)
+            val oversizedEsd = sourceFiles.firstOrNull {
+                it.path.substringAfterLast('/').equals("install.esd", true) &&
+                    it.sizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
+            }
+            require(oversizedEsd == null) {
+                "Oversized install.esd requires verified ESD-to-WIM conversion; it cannot be byte-split."
+            }
             val clusterBytes = Math.multiplyExact(layout.bytesPerSector.toLong(), layout.sectorsPerCluster.toLong())
             val availableBytes = Math.multiplyExact(layout.clusterCount - 1L, clusterBytes)
             val planned = WindowsFileCopyPlanner.plan(
@@ -70,6 +82,11 @@ object WindowsIsoMediaPreparer {
     private fun validateLayout(layout: Fat32Formatter.Layout) {
         require(layout.bytesPerSector in setOf(512, 1024, 2048, 4096))
         require(layout.sectorsPerCluster > 0 && layout.fatSectors > 0 && layout.clusterCount >= 65_525L)
+        val fatEntryBytes = Math.multiplyExact(Math.addExact(layout.clusterCount, 2L), 4L)
+        val requiredFatSectors = Math.addExact(fatEntryBytes, layout.bytesPerSector - 1L) / layout.bytesPerSector
+        require(layout.fatSectors >= requiredFatSectors) {
+            "FAT32 allocation table is too small for the declared cluster count."
+        }
         require(layout.partitionStartLba >= 0L && layout.partitionSectors > 0L)
         val partitionEnd = Math.addExact(layout.partitionStartLba, layout.partitionSectors)
         val expectedDataStart = Math.addExact(layout.partitionStartLba,

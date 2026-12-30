@@ -6,7 +6,7 @@ import org.junit.Test
 class WindowsIsoMediaPreparerTest {
     private fun layout() = Fat32Formatter.Layout(
         partitionStartLba = 2048L,
-        partitionSectors = 1_046_560L,
+        partitionSectors = 1_048_348L,
         bytesPerSector = 512,
         sectorsPerCluster = 8,
         fatSectors = 1024L,
@@ -24,7 +24,7 @@ class WindowsIsoMediaPreparerTest {
 
     @Test fun preparesManifestAllocationAndDirectoryTree() {
         val result = WindowsIsoMediaPreparer.prepare(files(), layout(), safetyReserveBytes = 0L)
-        assertTrue(result is WindowsIsoMediaPreparer.Result.Ready)
+        assertTrue("Unexpected preparation result: $result", result is WindowsIsoMediaPreparer.Result.Ready)
         val ready = result as WindowsIsoMediaPreparer.Result.Ready
         assertEquals(4, ready.manifest.files.size)
         assertEquals(4, ready.allocation.files.size)
@@ -37,7 +37,7 @@ class WindowsIsoMediaPreparerTest {
         val result = WindowsIsoMediaPreparer.prepare(
             files(WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L), layout(), safetyReserveBytes = 0L
         )
-        assertTrue(result is WindowsIsoMediaPreparer.Result.RequiresWimSplit)
+        assertTrue("Unexpected preparation result: $result", result is WindowsIsoMediaPreparer.Result.RequiresWimSplit)
         assertEquals(listOf("SOURCES/INSTALL.WIM"),
             (result as WindowsIsoMediaPreparer.Result.RequiresWimSplit).paths)
     }
