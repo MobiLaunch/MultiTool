@@ -6,78 +6,62 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class Fat32DirectoryTreePlannerTest {
-    private fun layout() = Fat32Formatter.Layout(
-        partitionStartLba = 2048L, partitionSectors = 131072L,
-        bytesPerSector = 512, sectorsPerCluster = 8, fatSectors = 128L,
-        dataStartLba = 2048L + 32L + 256L, clusterCount = 130_784L, volumeId = 1L
-    )
+    private fun layout() = Fat32Formatter.Layout(2048L, 270_000L, 512, 8, 520L, 3120L, 65_525L, 42L)
+    private fun allocate(paths: List<Pair<String, Long>>): Pair<Fat32Formatter.Layout, Fat32FileAllocation.Allocation> {
+        val l = layout()
+        val files = paths.map { (path, size) -> WindowsFileCopyPlanner.PlannedFile(path, path, size, false, null) }
+        return l to Fat32FileAllocation.allocate(l, files)
+    }
+    private fun intAt(bytes: ByteArray, offset: Int) = ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int
 
-    private fun manifest(vararg paths: String): WindowsFileCopyPlanner.Plan {
-        val files = paths.map { WindowsFileCopyPlanner.SourceFile(it, 100L) }
-        return (WindowsFileCopyPlanner.plan(files, 10_000_000L, safetyReserveBytes = 0L) as WindowsFileCopyPlanner.Result.Ready).plan
+    @Test fun createsNestedDirectoriesAndMirroredFatCopies() {
+        val (l, allocation) = allocate(listOf("sources/install.wim" to 9000L, "boot/bootx64.efi" to 2048L))
+        val plan = Fat32DirectoryTreePlanner.plan(l, allocation)
+        assertEquals(listOf("", "boot", "sources"), plan.directories.map { it.path })
+        assertEquals(2L, plan.directories.first().firstCluster)
+        assertTrue(plan.directories[1].data.any { it == 'b'.code.toByte() })
+        val fat1 = plan.fatSectorWrites.filter { it.lba < l.partitionStartLba + 32L + l.fatSectors }
+        val fat2 = plan.fatSectorWrites.filter { it.lba >= l.partitionStartLba + 32L + l.fatSectors }
+        assertEquals(fat1.size, fat2.size)
+        assertEquals(fat1.map { it.bytes.toList() }, fat2.map { it.bytes.toList() })
     }
 
-    private fun allocation(plan: WindowsFileCopyPlanner.Plan) = Fat32FileAllocation.allocate(layout(), plan.files)
-
-    private fun word(entry: ByteArray, offset: Int): Int =
-        ByteBuffer.wrap(entry, offset, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xffff
-
-    @Test fun createsRootAndNestedDirectoriesWithCorrectDotPointers() {
-        val manifest = manifest("EFI/BOOT/BOOTX64.EFI", "sources/boot.wim")
-        val allocation = allocation(manifest)
-        val result = Fat32DirectoryTreePlanner.plan(layout(), manifest, allocation)
-        assertEquals(setOf("", "EFI", "EFI/BOOT", "sources"), result.directories.map { it.path }.toSet())
-        val efi = result.directories.single { it.path == "EFI" }
-        assertTrue(efi.firstCluster > 2L)
-        assertEquals(efi.firstCluster.toInt() and 0xffff, word(efi.entries[0], 26))
-        assertEquals(0x10, efi.entries[0][11].toInt() and 0xff)
-        assertEquals('.'.code, efi.entries[1][0].toInt() and 0xff)
-        assertEquals('.'.code, efi.entries[1][1].toInt() and 0xff)
-        assertEquals(2, word(efi.entries[1], 26))
-        assertTrue(result.fatLinks.containsKey(efi.firstCluster))
-        assertEquals(0x0fffffffL, result.fatLinks[efi.firstCluster])
+    @Test fun writesDotAndDotDotRecordsForSubdirectories() {
+        val (l, allocation) = allocate(listOf("folder/file.txt" to 1L))
+        val dir = Fat32DirectoryTreePlanner.plan(l, allocation).directories.single { it.path == "folder" }
+        assertEquals('.', dir.data[0].toInt().toChar())
+        assertEquals('.', dir.data[32].toInt().toChar())
+        assertEquals('.', dir.data[33].toInt().toChar())
     }
 
-    @Test fun allocatesDirectoryClustersAfterAllFileClusters() {
-        val manifest = manifest("one.bin", "nested/two.bin")
-        val allocation = allocation(manifest)
-        val result = Fat32DirectoryTreePlanner.plan(layout(), manifest, allocation)
-        val nextAfterFiles = 3L + allocation.allocatedClusters
-        val nested = result.directories.single { it.path == "nested" }
-        assertTrue(nested.firstCluster >= nextAfterFiles)
-        assertEquals(nested.firstCluster, result.fatLinks.keys.minOrNull())
-    }
-
-    @Test fun resolvesShortAliasCollisionsWithinEachDirectory() {
-        val manifest = manifest("longfilename-one.txt", "longfilename-two.txt")
-        val result = Fat32DirectoryTreePlanner.plan(layout(), manifest, allocation(manifest))
-        val root = result.directories.single { it.path.isEmpty() }
-        val shortEntries = root.entries.filter { (it[11].toInt() and 0xff) != 0x0f && it[0] != 0.toByte() }
-        val aliases = shortEntries.map { it.copyOfRange(0, 11).toHex() }
-        assertEquals(aliases.size, aliases.toSet().size)
-    }
-
-    @Test fun expandsRootDirectoryAndLinksAdditionalClustersAfterFileData() {
-        val paths = (1..90).map { "file-$it-with-a-long-name.txt" }.toTypedArray()
-        val manifest = manifest(*paths)
-        val allocation = allocation(manifest)
-        val result = Fat32DirectoryTreePlanner.plan(layout(), manifest, allocation)
-        val root = result.directories.single { it.path.isEmpty() }
-        assertTrue(root.clusterCount > 1L)
-        assertEquals(root.clusterCount - 1L, result.fatLinks.size.toLong())
-        assertEquals(2L, root.firstCluster)
-        assertEquals(3L + allocation.allocatedClusters, result.fatLinks[2L])
-    }
-
-    @Test fun rejectsDirectoryTreeWhenThereAreNotEnoughFreeClusters() {
-        val manifest = manifest("folder/file.bin")
-        val small = layout().copy(clusterCount = 65_525L)
-        val allocation = Fat32FileAllocation.allocate(small, manifest.files)
-        val tooSmall = small.copy(dataStartLba = Long.MAX_VALUE - 2L)
-        assertThrows(IllegalArgumentException::class.java) {
-            Fat32DirectoryTreePlanner.plan(tooSmall, manifest, allocation)
+    @Test fun resolvesShortNameAliasCollisionsWithinDirectory() {
+        val (l, allocation) = allocate(listOf("longfilename-one.txt" to 1L, "longfilename-two.txt" to 1L))
+        val root = Fat32DirectoryTreePlanner.plan(l, allocation).directories.first().data
+        val aliases = mutableSetOf<String>()
+        var offset = 0
+        while (offset + 32 <= root.size && root[offset] != 0.toByte()) {
+            if ((root[offset + 11].toInt() and 0xff) != 0x0f) {
+                assertTrue(aliases.add(String(root.copyOfRange(offset, offset + 11), Charsets.US_ASCII)))
+            }
+            offset += 32
         }
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    @Test fun expandsRootDirectoryAndLinksItsAdditionalCluster() {
+        val (l, allocation) = allocate((1..140).map { "payload/file-$it.bin" to 0L })
+        val plan = Fat32DirectoryTreePlanner.plan(l, allocation)
+        val root = plan.directories.first()
+        assertTrue(root.clusterNumbers.size >= 2)
+        assertEquals(2L, root.clusterNumbers.first())
+        val fatSector = plan.fatSectorWrites.first { it.lba == l.partitionStartLba + 32L }
+        assertEquals(root.clusterNumbers[1].toInt(), intAt(fatSector.bytes, 2 * 4))
+    }
+
+    @Test fun rejectsDirectoryAllocationWhenNoFreeClustersRemain() {
+        val (l, allocation) = allocate(listOf("folder/file.txt" to 1L))
+        try {
+            Fat32DirectoryTreePlanner.plan(l, allocation.copy(allocatedClusters = l.clusterCount - 1L))
+            fail("Expected insufficient cluster rejection")
+        } catch (_: IllegalArgumentException) { }
+    }
 }

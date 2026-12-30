@@ -1,162 +1,154 @@
 package com.mobilaunch.multitool.image
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 
-/**
- * Plans a complete FAT32 directory tree from a validated Windows manifest and preallocated files.
- * Directory records and FAT link updates are returned separately for ordered USB commit.
- */
+/** Plans directory contents and cluster chains for an existing FAT32 file allocation. */
 object Fat32DirectoryTreePlanner {
-    private const val EOC = 0x0fffffffL
+    data class DirectoryChain(val path: String, val firstCluster: Long, val clusterNumbers: List<Long>, val clusterLbas: List<Long>, val data: ByteArray)
+    data class Plan(val directories: List<DirectoryChain>, val fatSectorWrites: List<PartitionTableImage.SectorWrite>, val allocatedDirectoryClusters: Long, val remainingFreeClusters: Long)
+    private data class Node(val path: String, val parent: String, val name: String)
+    private data class Child(val name: String, val directory: Node?, val file: Fat32FileAllocation.FileChain?)
 
-    data class DirectoryRecord(
-        val path: String,
-        val parentPath: String,
-        val firstCluster: Long,
-        val clusterCount: Long,
-        val firstDataLba: Long,
-        val entries: List<ByteArray>
-    ) {
-        val byteCount: Long get() = Math.multiplyExact(entries.size.toLong(), 32L)
-    }
-
-    data class Plan(
-        val directories: List<DirectoryRecord>,
-        val directoryClustersAllocated: Long,
-        val remainingFreeClusters: Long,
-        val fatLinks: Map<Long, Long>
-    )
-
-    private data class Child(val name: String, val path: String, val directory: Boolean, val file: Fat32FileAllocation.FileChain?)
-    private data class Node(val path: String, val parentPath: String, val children: MutableList<Child> = mutableListOf())
-
-    fun plan(
-        layout: Fat32Formatter.Layout,
-        manifest: WindowsFileCopyPlanner.Plan,
-        fileAllocation: Fat32FileAllocation.Allocation
-    ): Plan {
-        require(layout.clusterCount >= 65_525L && layout.sectorsPerCluster > 0)
-        require(manifest.files.size == fileAllocation.files.size) { "Windows manifest and FAT32 file allocation do not match." }
-        val fileByPath = fileAllocation.files.associateBy { it.path.lowercase(Locale.ROOT) }
-        require(fileByPath.size == manifest.files.size) { "FAT32 allocation contains duplicate file paths." }
-        for (file in manifest.files) {
-            val chain = fileByPath[file.destinationPath.lowercase(Locale.ROOT)]
-                ?: throw IllegalArgumentException("Missing FAT32 allocation for ${file.destinationPath}.")
-            require(chain.sizeBytes == file.sizeBytes) { "FAT32 file allocation size does not match ${file.destinationPath}." }
-        }
-
-        val nodes = linkedMapOf("" to Node("", ""))
-        for (file in manifest.files) {
-            val segments = file.destinationPath.split('/')
+    fun plan(layout: Fat32Formatter.Layout, fileAllocation: Fat32FileAllocation.Allocation): Plan {
+        require(layout.bytesPerSector in setOf(512, 1024, 2048, 4096))
+        require(layout.sectorsPerCluster > 0 && layout.clusterCount >= 65_525L)
+        val clusterBytes = Math.multiplyExact(layout.bytesPerSector.toLong(), layout.sectorsPerCluster.toLong())
+        require(fileAllocation.files.map { it.path.lowercase(Locale.ROOT) }.distinct().size == fileAllocation.files.size)
+        val nodes = linkedMapOf<String, Node>("" to Node("", "", ""))
+        for (file in fileAllocation.files) {
+            val segments = file.path.split('/')
+            require(segments.isNotEmpty() && segments.none { it.isBlank() || it == "." || it == ".." })
             var parent = ""
             for (segment in segments.dropLast(1)) {
-                val path = if (parent.isEmpty()) segment else "$parent/$segment"
-                val key = path.lowercase(Locale.ROOT)
-                val node = nodes.getOrPut(key) { Node(path, parent) }
-                val parentNode = nodes.getValue(parent.lowercase(Locale.ROOT))
-                if (parentNode.children.none { it.directory && it.path.equals(path, true) }) {
-                    parentNode.children += Child(segment, node.path, true, null)
-                }
-                parent = node.path
+                val full = if (parent.isEmpty()) segment else "$parent/$segment"
+                val key = full.lowercase(Locale.ROOT)
+                if (key !in nodes) nodes[key] = Node(full, parent, segment)
+                parent = nodes.getValue(key).path
             }
-            val fileName = segments.last()
-            nodes.getValue(parent.lowercase(Locale.ROOT)).children += Child(
-                fileName, file.destinationPath, false, fileByPath.getValue(file.destinationPath.lowercase(Locale.ROOT))
-            )
         }
-
-        val clusterBytes = Math.multiplyExact(layout.bytesPerSector.toLong(), layout.sectorsPerCluster.toLong())
-        val orderedNodes = nodes.values.sortedWith(
-            compareBy<Node> { if (it.path.isEmpty()) 0 else it.path.count { c -> c == '/' } + 1 }
-                .thenBy { it.path.lowercase(Locale.ROOT) }
+        val children = nodes.keys.associateWith { mutableListOf<Child>() }.toMutableMap()
+        for ((key, node) in nodes) if (key.isNotEmpty()) children.getValue(node.parent.lowercase(Locale.ROOT)).add(Child(node.name, node, null))
+        for (file in fileAllocation.files) {
+            val parent = file.path.substringBeforeLast('/', "")
+            children.getValue(parent.lowercase(Locale.ROOT)).add(Child(file.path.substringAfterLast('/'), null, file))
+        }
+        fun requiredRecords(path: String): Long {
+            val dots = if (path.isEmpty()) 0L else 2L
+            return Math.addExact(dots, children.getValue(path.lowercase(Locale.ROOT)).sumOf { (it.name.length.toLong() + 12L) / 13L + 1L })
+        }
+        val orderedNodes = nodes.values.filter { it.path.isNotEmpty() }.sortedWith(
+            compareBy<Node>({ it.path.count { ch -> ch == '/' } }, { it.path.lowercase(Locale.ROOT) })
         )
-        val requiredClusters = orderedNodes.associate { node ->
-            val childRecords = node.children.sumOf { lfnRecordCount(it.name).toLong() + 1L }
-            val dotRecords = if (node.path.isEmpty()) 0L else 2L
-            val entries = Math.addExact(Math.addExact(childRecords, dotRecords), 1L)
-            val bytes = Math.multiplyExact(entries, 32L)
-            node.path.lowercase(Locale.ROOT) to maxOf(1L, Math.addExact(bytes, clusterBytes - 1L) / clusterBytes)
+        var nextCluster = Math.addExact(3L, fileAllocation.allocatedClusters)
+        val clusterMap = mutableMapOf<String, List<Long>>()
+        val rootCount = maxOf(1L, ceilDiv(Math.multiplyExact(requiredRecords(""), 32L), clusterBytes))
+        require(rootCount <= Int.MAX_VALUE.toLong())
+        val rootClusters = mutableListOf(2L)
+        repeat((rootCount - 1L).toInt()) {
+            require(nextCluster < layout.clusterCount + 2L) { "Insufficient clusters for root directory expansion." }
+            rootClusters += nextCluster++
         }
-
-        val fileUsed = fileAllocation.allocatedClusters
-        var nextCluster = Math.addExact(3L, fileUsed)
-        val firstClusters = mutableMapOf("" to 2L)
-        val rootExtraCount = requiredClusters.getValue("") - 1L
-        val rootExtraFirst = if (rootExtraCount > 0L) nextCluster else null
-        nextCluster = Math.addExact(nextCluster, rootExtraCount)
-        for (node in orderedNodes.filter { it.path.isNotEmpty() }) {
-            firstClusters[node.path.lowercase(Locale.ROOT)] = nextCluster
-            nextCluster = Math.addExact(nextCluster, requiredClusters.getValue(node.path.lowercase(Locale.ROOT)))
+        clusterMap[""] = rootClusters
+        for (node in orderedNodes) {
+            val count = maxOf(1L, ceilDiv(Math.multiplyExact(requiredRecords(node.path), 32L), clusterBytes))
+            require(count <= Int.MAX_VALUE.toLong())
+            val end = Math.addExact(nextCluster, count)
+            require(end <= Math.addExact(layout.clusterCount, 2L)) { "Insufficient clusters for directory \${node.path}." }
+            clusterMap[node.path.lowercase(Locale.ROOT)] = (nextCluster until end).toList()
+            nextCluster = end
         }
-        require(nextCluster <= Math.addExact(layout.clusterCount, 2L)) {
-            "Insufficient free FAT32 clusters for the Windows directory tree."
-        }
-
-        val links = linkedMapOf<Long, Long>()
-        if (rootExtraCount > 0L) {
-            val extraFirst = requireNotNull(rootExtraFirst)
-            links[2L] = extraFirst
-            addChain(links, extraFirst, rootExtraCount)
-        }
-        for (node in orderedNodes.filter { it.path.isNotEmpty() }) {
-            addChain(links, firstClusters.getValue(node.path.lowercase(Locale.ROOT)),
-                requiredClusters.getValue(node.path.lowercase(Locale.ROOT)))
-        }
-
-        val records = orderedNodes.map { node ->
-            val pathKey = node.path.lowercase(Locale.ROOT)
-            val first = firstClusters.getValue(pathKey)
-            val entries = mutableListOf<ByteArray>()
+        val directories = ArrayList<DirectoryChain>(nodes.size)
+        for (node in listOf(nodes.getValue("")) + orderedNodes) {
+            val key = node.path.lowercase(Locale.ROOT)
+            val clusters = clusterMap.getValue(key)
+            val records = ArrayList<ByteArray>()
             if (node.path.isNotEmpty()) {
-                entries += Fat32DirectoryEntryEncoder.encodeDotDirectoryEntry(false, first)
-                val parentCluster = firstClusters.getValue(node.parentPath.lowercase(Locale.ROOT))
-                entries += Fat32DirectoryEntryEncoder.encodeDotDirectoryEntry(true, parentCluster)
+                records += dotEntry(".", clusters.first())
+                records += dotEntry("..", clusterMap.getValue(node.parent.lowercase(Locale.ROOT)).first())
             }
-
             val aliases = mutableSetOf<String>()
-            for (child in node.children.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })) {
-                var sequence = 1
-                var alias = Fat32DirectoryEntryEncoder.makeShortName(child.name, sequence)
-                while (!aliases.add(alias.toHexKey())) {
-                    sequence++
-                    alias = Fat32DirectoryEntryEncoder.makeShortName(child.name, sequence)
-                }
-                val encoded = if (child.directory) {
-                    val childCluster = firstClusters.getValue(child.path.lowercase(Locale.ROOT))
-                    Fat32DirectoryEntryEncoder.encode(child.name, alias,
-                        Fat32DirectoryEntryEncoder.ATTR_DIRECTORY, childCluster, 0L)
+            for (child in children.getValue(key).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })) {
+                val alias = uniqueAlias(child.name, aliases)
+                val encoded = if (child.directory != null) {
+                    val first = clusterMap.getValue(child.directory.path.lowercase(Locale.ROOT)).first()
+                    Fat32DirectoryEntryEncoder.encode(child.name, alias, Fat32DirectoryEntryEncoder.ATTR_DIRECTORY, first, 0L)
                 } else {
-                    val file = requireNotNull(child.file)
-                    Fat32DirectoryEntryEncoder.encode(child.name, alias,
-                        Fat32DirectoryEntryEncoder.ATTR_ARCHIVE, file.firstCluster ?: 0L, file.sizeBytes)
+                    val file = child.file!!
+                    Fat32DirectoryEntryEncoder.encode(child.name, alias, Fat32DirectoryEntryEncoder.ATTR_ARCHIVE, file.firstCluster ?: 0L, file.sizeBytes)
                 }
-                entries += encoded.records
+                records += encoded.records
             }
-            entries += ByteArray(32)
-            DirectoryRecord(node.path, node.parentPath, first,
-                requiredClusters.getValue(pathKey), Fat32FileAllocation.clusterToLba(layout, first), entries)
+            val usedBytes = Math.multiplyExact(records.size.toLong(), 32L)
+            val capacityBytes = Math.multiplyExact(clusters.size.toLong(), clusterBytes)
+            require(usedBytes <= capacityBytes) { "Directory records exceed allocated clusters for \${node.path}." }
+            require(capacityBytes <= Int.MAX_VALUE.toLong()) { "Directory data exceeds in-memory planning limit." }
+            val data = ByteArray(capacityBytes.toInt())
+            var offset = 0
+            for (record in records) { record.copyInto(data, offset); offset += record.size }
+            directories += DirectoryChain(node.path, clusters.first(), clusters, clusters.map { Fat32FileAllocation.clusterToLba(layout, it) }, data)
         }
-
-        val directoryClusters = rootExtraCount + orderedNodes.filter { it.path.isNotEmpty() }
-            .sumOf { requiredClusters.getValue(it.path.lowercase(Locale.ROOT)) }
-        val remaining = layout.clusterCount - 1L - fileUsed - directoryClusters
-        require(remaining >= 0L)
-        return Plan(records, directoryClusters, remaining, links)
-    }
-
-    private fun addChain(links: MutableMap<Long, Long>, first: Long, count: Long) {
-        require(count > 0L)
-        for (offset in 0 until count) {
-            val cluster = Math.addExact(first, offset)
-            links[cluster] = if (offset == count - 1L) EOC else cluster + 1L
+        val fatValues = sortedMapOf<Long, Int>()
+        fun addChain(clusters: List<Long>) {
+            for (i in clusters.indices) fatValues[clusters[i]] = if (i == clusters.lastIndex) 0x0fffffff else clusters[i + 1].toInt()
         }
+        fatValues[0L] = 0x0ffffff8
+        fatValues[1L] = 0x0fffffff
+        for (file in fileAllocation.files) if (file.clusterCount > 0L) {
+            val first = requireNotNull(file.firstCluster)
+            require(file.clusterCount <= Int.MAX_VALUE.toLong())
+            addChain((first until Math.addExact(first, file.clusterCount)).toList())
+        }
+        directories.forEach { addChain(it.clusterNumbers) }
+        val entriesPerSector = layout.bytesPerSector / 4
+        val bySector = sortedMapOf<Long, MutableMap<Int, Int>>()
+        for ((cluster, value) in fatValues) {
+            val sector = cluster / entriesPerSector
+            bySector.getOrPut(sector) { mutableMapOf() }[(cluster % entriesPerSector).toInt()] = value
+        }
+        val fat1 = Math.addExact(layout.partitionStartLba, 32L)
+        val fat2 = Math.addExact(fat1, layout.fatSectors)
+        val writes = ArrayList<PartitionTableImage.SectorWrite>(bySector.size * 2)
+        for ((sectorIndex, values) in bySector) {
+            require(sectorIndex < layout.fatSectors) { "Directory FAT allocation exceeds formatted FAT region." }
+            val bytes = ByteArray(layout.bytesPerSector)
+            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            for ((index, value) in values) buffer.putInt(index * 4, value)
+            writes += PartitionTableImage.SectorWrite(Math.addExact(fat1, sectorIndex), bytes)
+            writes += PartitionTableImage.SectorWrite(Math.addExact(fat2, sectorIndex), bytes.copyOf())
+        }
+        val allocated = nextCluster - (3L + fileAllocation.allocatedClusters)
+        val free = layout.clusterCount - 1L - fileAllocation.allocatedClusters - allocated
+        require(free >= 0L)
+        return Plan(directories, writes.sortedByDescending { it.lba }, allocated, free)
     }
-
-    private fun lfnRecordCount(name: String): Int {
-        val units = name.toCharArray().size
-        require(units in 1..255) { "FAT32 long filenames are limited to 255 UTF-16 code units." }
-        return (units + 12) / 13
+    private fun uniqueAlias(name: String, used: MutableSet<String>): ByteArray {
+        val first = Fat32DirectoryEntryEncoder.makeShortName(name)
+        fun key(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+        if (used.add(key(first))) return first
+        val ext = first.copyOfRange(8, 11)
+        val stem = String(first.copyOfRange(0, 8), Charsets.US_ASCII).trim().substringBefore('~').ifEmpty { "_" }.take(6)
+        for (n in 2..999_999) {
+            val candidate = ByteArray(11) { 0x20 }
+            "$stem~$n".take(8).toByteArray(Charsets.US_ASCII).copyInto(candidate)
+            ext.copyInto(candidate, 8)
+            if (used.add(key(candidate))) return candidate
+        }
+        error("Unable to generate unique FAT32 alias for $name.")
     }
-
-    private fun ByteArray.toHexKey(): String = joinToString("") { "%02x".format(it) }
+    private fun dotEntry(name: String, cluster: Long): ByteArray {
+        val record = ByteArray(32)
+        val short = ByteArray(11) { 0x20 }
+        name.toByteArray(Charsets.US_ASCII).copyInto(short)
+        short.copyInto(record)
+        record[11] = Fat32DirectoryEntryEncoder.ATTR_DIRECTORY.toByte()
+        ByteBuffer.wrap(record).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(16, 0x0021); putShort(24, 0x0021)
+            putShort(20, ((cluster ushr 16) and 0xffff).toShort())
+            putShort(26, (cluster and 0xffff).toShort())
+        }
+        return record
+    }
+    private fun ceilDiv(value: Long, divisor: Long): Long = if (value == 0L) 0L else Math.addExact(value, divisor - 1L) / divisor
 }
