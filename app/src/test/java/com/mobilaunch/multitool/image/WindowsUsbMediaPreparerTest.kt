@@ -21,7 +21,7 @@ class WindowsUsbMediaPreparerTest {
         assertEquals(ready.partitionPlan.partitions.single().startLba, ready.fat32Layout.partitionStartLba)
         assertTrue(ready.partitionTable.writes.any { it.lba == 1L })
         assertTrue(ready.partitionTable.writes.any { it.lba == 2L })
-        assertTrue(ready.windowsFiles.directories.any { it.path == "EFI/BOOT" })
+        assertTrue(ready.windowsFiles.directories.directories.any { it.path == "EFI/BOOT" })
         val entrySector = ready.partitionTable.writes.single { it.lba == 2L }.bytes
         assertArrayEquals(
             byteArrayOf(0x28, 0x73, 0x2a, 0xc1.toByte(), 0x1f, 0xf8.toByte(), 0xd2.toByte(), 0x11,
