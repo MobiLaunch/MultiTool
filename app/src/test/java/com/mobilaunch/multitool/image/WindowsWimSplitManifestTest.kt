@@ -22,7 +22,7 @@ class WindowsWimSplitManifestTest {
         assertTrue(result is WindowsWimSplitManifest.Result.Ready)
         val ready = result as WindowsWimSplitManifest.Result.Ready
         assertEquals(listOf("SOURCES/INSTALL.SWM", "sources/install2.swm"),
-            ready.splitParts.map { it.destinationPath })
+            ready.splitParts.map { it.path })
         assertEquals(1600L, ready.totalSplitBytes)
         assertFalse(ready.sourceFiles.any { it.path.equals("SOURCES/INSTALL.WIM", true) })
         assertEquals(4, ready.sourceFiles.size)

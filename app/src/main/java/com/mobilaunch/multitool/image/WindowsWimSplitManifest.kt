@@ -62,13 +62,13 @@ object WindowsWimSplitManifest {
             normalizedParts += WindowsFileCopyPlanner.SourceFile(path, part.sizeBytes)
         }
 
-        val ordered = normalizedParts.sortedBy { partNumber(it.destinationPath) ?: Int.MAX_VALUE }
-        if (ordered.any { partNumber(it.destinationPath) == null }) {
+        val ordered = normalizedParts.sortedBy { partNumber(it.path) ?: Int.MAX_VALUE }
+        if (ordered.any { partNumber(it.path) == null }) {
             return Result.Rejected("WIM split outputs must use install.swm, install2.swm, install3.swm, and so on.")
         }
         for ((index, part) in ordered.withIndex()) {
             val expected = if (index == 0) "SOURCES/INSTALL.SWM" else "SOURCES/INSTALL${index + 1}.SWM"
-            if (!part.destinationPath.equals(expected, true)) {
+            if (!part.path.equals(expected, true)) {
                 return Result.Rejected("WIM split output sequence is incomplete or incorrectly named; expected $expected.")
             }
         }
@@ -77,13 +77,13 @@ object WindowsWimSplitManifest {
         val existing = remaining.mapNotNull {
             WindowsFileCopyPlanner.normalizeWindowsPath(it.path)?.lowercase(java.util.Locale.ROOT)
         }.toSet()
-        val collision = ordered.firstOrNull { it.destinationPath.lowercase(java.util.Locale.ROOT) in existing }
+        val collision = ordered.firstOrNull { it.path.lowercase(java.util.Locale.ROOT) in existing }
         if (collision != null) {
-            return Result.Rejected("WIM split output collides with an existing Windows source path: ${collision.destinationPath}.")
+            return Result.Rejected("WIM split output collides with an existing Windows source path: ${collision.path}.")
         }
 
         val replaced = (remaining + ordered.map {
-            WindowsFileCopyPlanner.SourceFile(it.destinationPath, it.sizeBytes)
+            WindowsFileCopyPlanner.SourceFile(it.path, it.sizeBytes)
         }).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
         return Result.Ready(replaced, ordered, total)
     }
