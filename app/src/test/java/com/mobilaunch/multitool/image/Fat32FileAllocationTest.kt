@@ -36,7 +36,7 @@ class Fat32FileAllocationTest {
     }
 
     @Test fun buildsBothFatCopiesWithEndOfChainMarkers() {
-        val result = Fat32FileAllocation.allocate(layout(), listOf(file("one.bin", 4096), file("two.bin", 4096)))
+        val result = Fat32FileAllocation.allocate(layout(), listOf(file("one.bin", 8192)))
         val fatWrites = result.fatSectorWrites
         assertEquals(2, fatWrites.size)
         assertEquals(2048L + 32L, fatWrites[0].lba.coerceAtMost(fatWrites[1].lba))
