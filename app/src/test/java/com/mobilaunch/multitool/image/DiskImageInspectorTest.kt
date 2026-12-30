@@ -11,7 +11,7 @@ class DiskImageInspectorTest {
     @Test fun validatesGptAndRecognizesChromeOsTypes() {
         val image = makeGpt()
         val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
-        assertTrue(report.summary + "; warnings=" + report.warnings, report.valid)
+        if (!report.valid) throw IllegalStateException("GPT fixture report: " + report.summary)
         assertEquals("GPT", report.format)
         assertEquals(2, report.partitions.size)
         assertEquals("EFI System", report.partitions[0].type)
