@@ -54,20 +54,38 @@ object Fat32DirectoryEntryEncoder {
     }
 
     /** Generates a deterministic first 8.3 alias; callers must resolve collisions per directory. */
-    fun makeShortName(name: String): ByteArray {
+    fun makeShortName(name: String, sequence: Int = 1): ByteArray {
         require(name.isNotEmpty() && name != "." && name != "..")
+        require(sequence > 0)
         val base = name.substringBeforeLast('.', name)
         val extension = if (name.lastIndexOf('.') > 0) name.substringAfterLast('.') else ""
         val cleanBase = sanitize(base).ifEmpty { "_" }
         val cleanExt = sanitize(extension).take(3)
-        val direct = cleanBase.length in 1..8 && cleanExt.length <= 3 &&
-            cleanBase.all { it in SHORT_CHARS } && cleanExt.all { it in SHORT_CHARS }
-        val shortBase = if (direct) cleanBase.take(8) else cleanBase.take(6) + "~1"
+        val direct = sequence == 1 && cleanBase.length in 1..8 && cleanExt.length <= 3
+        val suffix = "~$sequence"
+        require(suffix.length < 8) { "Unable to generate another unique FAT32 short-name alias." }
+        val shortBase = if (direct) cleanBase.take(8) else cleanBase.take(8 - suffix.length) + suffix
         return ByteArray(11).also { bytes ->
             shortBase.uppercase(Locale.ROOT).toByteArray(Charsets.US_ASCII).copyInto(bytes, 0)
             cleanExt.uppercase(Locale.ROOT).toByteArray(Charsets.US_ASCII).copyInto(bytes, 8)
             for (i in 0 until 11) if (bytes[i] == 0.toByte()) bytes[i] = 0x20
         }
+    }
+
+    /** Creates the fixed 8.3 dot and dot-dot entry used inside a subdirectory. */
+    fun encodeDotDirectoryEntry(parent: Boolean, firstCluster: Long): ByteArray {
+        require(firstCluster in 2L..0x0fffffffL)
+        val entry = ByteArray(32)
+        entry[0] = '.'.code.toByte()
+        if (parent) entry[1] = '.'.code.toByte()
+        for (i in 1..10) if (entry[i] == 0.toByte()) entry[i] = 0x20
+        entry[11] = ATTR_DIRECTORY.toByte()
+        putShort(entry, 16, 0x0021)
+        putShort(entry, 18, 0x0021)
+        putShort(entry, 20, ((firstCluster ushr 16) and 0xffff).toInt())
+        putShort(entry, 24, 0x0021)
+        putShort(entry, 26, (firstCluster and 0xffff).toInt())
+        return entry
     }
 
     private fun buildLongNameRecords(name: CharArray, shortName: ByteArray): List<ByteArray> {
@@ -120,5 +138,5 @@ object Fat32DirectoryEntryEncoder {
         ByteBuffer.wrap(target, offset, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(value)
     }
 
-    private val SHORT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$%'-_@~`!(){}^#&"
+    private val SHORT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$%'-_@~\\u0060!(){}^#&"
 }
