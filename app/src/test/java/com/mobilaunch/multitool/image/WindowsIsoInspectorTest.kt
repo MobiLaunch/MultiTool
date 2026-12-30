@@ -209,6 +209,29 @@ class WindowsIsoInspectorTest {
                  assertEquals(5L * 1024L * 1024L * 1024L, files["SOURCES/INSTALL.WIM"])
                  assertEquals(1234L, files["INDIRECT.BIN"])
             }
+
+            // Rebuild the LVD with a real Type-2 virtual partition map and
+            // verify discovery reports the unsupported translation explicitly.
+            val type2Image = image.copyOf()
+            val type2LvdOffset = 257 * 2048
+            val type2Lvd = type2Image.copyOfRange(type2LvdOffset, type2LvdOffset + 2048)
+            type2Lvd[440] = 2
+            type2Lvd[441] = 64
+            ByteBuffer.wrap(type2Lvd).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(442, 1).putShort(444, 7)
+            type2Lvd[446] = 0
+            System.arraycopy("*UDF Virtual Partition".toByteArray(Charsets.US_ASCII), 0, type2Lvd, 447, 23)
+            ByteBuffer.wrap(type2Lvd).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt(264, 64).putInt(268, 1)
+                .putShort(8, crc16(type2Lvd, 16, 2032).toShort())
+            type2Lvd[4] = (0 until 16).filter { it != 4 }.sumOf { type2Lvd[it].toInt() and 255 }.toByte()
+            System.arraycopy(type2Lvd, 0, type2Image, type2LvdOffset, 2048)
+            Files.write(file, type2Image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val result = UdfVolumeInspector.inspect(channel, type2Image.size.toLong())
+                assertEquals(listOf("Type-2 virtual partition map"), result.unsupportedPartitionMaps)
+                assertNull(result.rootDirectoryOffset)
+            }
         } finally { Files.deleteIfExists(file) }
     }
 
