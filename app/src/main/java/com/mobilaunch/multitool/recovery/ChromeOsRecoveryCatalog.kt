@@ -87,7 +87,8 @@ object ChromeOsRecoveryCatalog {
             "Recovery image URL is not an approved Google download host."
         }
         val archive = File.createTempFile("chromeos-recovery-", ".zip", cacheDir)
-        val extracted = File(cacheDir, image.fileName.ifBlank { "chromeos-recovery.bin" })
+        val safeName = File(image.fileName).name.takeIf { it.isNotBlank() } ?: "chromeos-recovery.bin"
+        val extracted = File(cacheDir, safeName)
         try {
             val connection = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
