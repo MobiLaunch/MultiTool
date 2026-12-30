@@ -9,12 +9,12 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #115 — PASS** (directory-tree planner tests + debug APK build).
+- Latest verified CI: **Run #124 — PASS** (Windows FAT32 pipeline, WIM safety gate, directory writer cancellation, and debug APK build).
 - Latest verified implementation: [e5c0119](https://github.com/MobiLaunch/MultiTool/commit/e5c011935d0cbd1a1129a14fb4738a3b42b1e527) — safe Windows file-manifest preflight; CI run [#102](https://github.com/MobiLaunch/MultiTool/actions/runs/52835832993) PASS.
-- Latest feature implementation: bounded FAT32 file-data streaming and VFAT entry encoding are CI-tested. Directory-tree planning, directory-cluster allocation, dot entries, alias collision handling and merged FAT-copy generation have been added. Directory-tree planner tests now pass, including root expansion, nested paths, alias uniqueness, and mirrored FAT-sector generation.
+- Latest feature implementation: FAT32 file streaming, VFAT directory entries, directory-tree planning, mirrored FAT commit, and ordered Windows FAT32 write pipeline are CI-tested. Oversized WIM files are blocked until a real splitter is available. A new bounded ISO9660 file catalog now exposes direct per-file streams for supported contiguous extents; CI pending.
 - Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
-- Latest verified feature commit: [49deb44](https://github.com/MobiLaunch/MultiTool/commit/49deb443c044eeb0fd88064db96b1e5ceb2e58c9) — correct root-directory expansion test fixture; CI run [#115](https://github.com/MobiLaunch/MultiTool/actions/runs/52841160626) PASS.
-- Latest implementation commit: FAT32 directory-data and mirrored-FAT commit path; CI pending.
+- Latest verified feature commit: [918e39f](https://github.com/MobiLaunch/MultiTool/commit/918e39f2f8f63de5b3ad25be7dcea28247b6fc75) — fix directory-data cancellation test fixture; CI run [#124](https://github.com/MobiLaunch/MultiTool/actions/runs/52842912760) PASS.
+- Latest implementation commit: ISO9660 file catalog and direct source streaming; CI pending.
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
 
@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [918e39f](https://github.com/MobiLaunch/MultiTool/commit/918e39f2f8f63de5b3ad25be7dcea28247b6fc75) | Correct directory-data cancellation test fixture; verified full FAT32 pipeline and APK | PASS — Android CI run [#124](https://github.com/MobiLaunch/MultiTool/actions/runs/52842912760) |
 | [4bd80b7](https://github.com/MobiLaunch/MultiTool/commit/4bd80b7debe817e2dcd844c8512b3f81e0c5a68f) | Correct FAT32 directory writer test partition geometry; cancellation test exposed a separate zero-filled read-back fixture | FAIL — Android CI run [#122](https://github.com/MobiLaunch/MultiTool/actions/runs/52842530675); cancellation fixture corrected in follow-up, CI pending |
 | [f17a9fd](https://github.com/MobiLaunch/MultiTool/commit/f17a9fd41ae1617f76f915a4422dc230782243f0) | Remove duplicate planner import; directory writer test revealed inconsistent partition geometry | FAIL — Android CI run [#118](https://github.com/MobiLaunch/MultiTool/actions/runs/52842158805); fixture corrected in follow-up, CI pending |
 | [78400c9](https://github.com/MobiLaunch/MultiTool/commit/78400c95f66a79b4ff7e55aa8d6f30cc386f6f87) | Add bounded directory-data and FAT-sector helper writers alongside combined commit path | PASS — Android CI run [#116](https://github.com/MobiLaunch/MultiTool/actions/runs/52841700643) |
