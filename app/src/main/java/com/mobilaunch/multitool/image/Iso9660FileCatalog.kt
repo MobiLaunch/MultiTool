@@ -162,9 +162,8 @@ class Iso9660FileCatalog private constructor(
                         } else {
                             val interleaved = fileUnit != 0 || interleaveGap != 0
                             val dataOffset = Math.multiplyExact(extent, SECTOR.toLong())
-                            require(dataOffset <= imageSize && size <= imageSize - dataOffset) {
-                                "ISO file extent exceeds the image: $path."
-                            }
+                            val extentInBounds = dataOffset <= imageSize && size <= imageSize - dataOffset
+                            if (!extentInBounds) warnings += "ISO file extent exceeds the inspected image and cannot be streamed: $path."
                             if (multiExtent) warnings += "Multi-extent ISO file is not streamable yet: $path."
                             if (interleaved) warnings += "Interleaved ISO file is not streamable yet: $path."
                             files += FileEntry(path, extent, size, interleaved, multiExtent, extentInBounds)
