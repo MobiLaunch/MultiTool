@@ -46,6 +46,7 @@ import com.mobilaunch.multitool.recovery.BrunchRelease
 import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import com.mobilaunch.multitool.image.DiskImageInspector
+import com.mobilaunch.multitool.image.SparseImageExpander
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -443,12 +444,42 @@ class MainActivity : ComponentActivity() {
                                 status = "Opening USB device…"
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val preflight = contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                                        var expandedSparseFile: File? = null
+                                        val initialInspection = contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
                                             FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
                                                 DiskImageInspector.inspect(channel, size)
                                             }
                                         } ?: error("Could not open the selected image for safety inspection.")
+                                        if (initialInspection.format == "Android sparse") {
+                                            runOnUiThread { status = "Expanding Android sparse image into a verified raw image…" }
+                                            val expanded = File(cacheDir, "multitool-expanded-${System.currentTimeMillis()}.img")
+                                            try {
+                                                val source = contentResolver.openInputStream(uri) ?: error("Could not reopen sparse image.")
+                                                val output = expanded.outputStream()
+                                                val result = source.use { input ->
+                                                    output.use { out ->
+                                                        SparseImageExpander.expand(input, out) { done, total ->
+                                                            runOnUiThread {
+                                                                progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
+                                                                status = "Expanding sparse image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                check(expanded.length() == result.expandedBytes) { "Expanded image size verification failed." }
+                                                expandedSparseFile = expanded
+                                            } catch (t: Throwable) {
+                                                expanded.delete()
+                                                throw t
+                                            }
+                                        }
+                                        val preflight = expandedSparseFile?.let { expanded ->
+                                            FileInputStream(expanded).channel.use { channel ->
+                                                DiskImageInspector.inspect(channel, expanded.length())
+                                            }
+                                        } ?: initialInspection
                                         if (!preflight.valid && preflight.format != "Unknown") {
+                                            expandedSparseFile?.delete()
                                             error("Flash blocked by image safety check: " + preflight.summary)
                                         }
                                         if (preflight.format == "Unknown") {
@@ -462,20 +493,23 @@ class MainActivity : ComponentActivity() {
                                         val connection = usbManager.openDevice(device)
                                             ?: error("Android could not open the USB device.")
                                         val results = UsbMassStorageWriter(connection, device).use { writer ->
-                                            val writeInput = contentResolver.openInputStream(uri)
+                                            val writeInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                ?: contentResolver.openInputStream(uri)
                                                 ?: error("Could not reopen the selected image for writing.")
+                                            val writeSize = expandedSparseFile?.length() ?: size
                                             val written = writeInput.use {
-                                                writer.writeImage(it, size) { done, total ->
+                                                writer.writeImage(it, writeSize) { done, total ->
                                                     runOnUiThread {
                                                         progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                         status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
                                                     }
                                                 }
                                             }
-                                            val verifyInput = contentResolver.openInputStream(uri)
+                                            val verifyInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                ?: contentResolver.openInputStream(uri)
                                                 ?: error("Could not reopen the selected image for verification.")
                                             val verified = verifyInput.use {
-                                                writer.verifyImage(it, size) { done, total ->
+                                                writer.verifyImage(it, writeSize) { done, total ->
                                                     runOnUiThread {
                                                         progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                         status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
@@ -485,6 +519,7 @@ class MainActivity : ComponentActivity() {
                                             Pair(written, verified)
                                         }
                                         check(results.second.matches) { "SHA-256 read-back hashes do not match." }
+                                        expandedSparseFile?.delete()
                                         runOnUiThread {
                                             progress = 1f
                                             status = "Verified · " + formatBytes(results.first.bytesWritten) +
@@ -492,6 +527,7 @@ class MainActivity : ComponentActivity() {
                                             isWriting = false
                                         }
                                     } catch (t: Throwable) {
+                                        expandedSparseFile?.delete()
                                         runOnUiThread {
                                             status = "Flash failed: " + (t.message ?: t.javaClass.simpleName) +
                                                 ". The drive may be incomplete; do not boot from it."

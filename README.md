@@ -8,12 +8,16 @@ Android-native bootable media and recovery toolkit.
 - SCSI READ CAPACITY, WRITE(10)/WRITE(16), READ(10)/READ(16), and SYNCHRONIZE CACHE.
 - Bounded streaming writes with capacity and sector-alignment checks.
 - Read-only image inspection validates primary and backup GPT headers, CRC32 checksums and partition-array consistency through seekable file access, decodes legacy MBR primary partitions with bounds checks, detects Android sparse images (which require expansion before raw flashing), and identifies ISO 9660 volume descriptors without assuming an ISO is bootable.
-- Automatic pre-flash image inspection blocks recognized malformed GPT/MBR layouts and Android sparse images that have not been expanded; unknown raw formats remain warning-only.
+- Automatic pre-flash inspection blocks malformed GPT/MBR layouts. Android sparse v1 images are streamed into an app-private raw-image cache, with RAW/FILL/DONT_CARE/CRC32 chunk handling, expanded-size limits, and checksum validation; the expanded image is then inspected, flashed, and read-back verified. Unknown raw formats remain warning-only.
 - Read-back verification with source/device SHA-256 comparison.
 - Official Google ChromeOS and ChromeOS Flex recovery catalog search by model, manufacturer, board, and version.
 - Recovery ZIP download, extraction, catalog-size validation, and SHA-1 verification before the image is selected for flashing.
 - Official Brunch latest-release discovery, CPU-generation-to-recovery-board guidance, and SHA-256-verified framework archive download.
 - GitHub Actions unit-test and debug APK build.
+
+## Android sparse image expansion
+
+Android sparse v1 images are expanded automatically before flashing. The expander streams RAW, FILL, and DONT_CARE chunks, validates optional per-chunk and final CRC32 checksums, rejects malformed/truncated layouts and unexpected trailing data, and enforces a 64 GiB expanded-size ceiling. DONT_CARE regions are materialized as zero-filled bytes so the output is a complete raw image. The expanded image is stored temporarily in app-private cache, then goes through the normal GPT/MBR preflight and USB read-back SHA-256 verification. Temporary expanded files are deleted after success or failure. This is a streaming conversion; it does not require the expanded image to fit in memory.
 
 ## Build
 Requires JDK 17 and Android SDK 35.

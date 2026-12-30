@@ -1,0 +1,88 @@
+package com.mobilaunch.multitool.image
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+
+class SparseImageExpanderTest {
+    @Test fun expandsRawFillDontCareAndChecksums() {
+        val expected = byteArrayOf(1, 2, 3, 4, 0x5a, 0x5a, 0x5a, 0x5a, 0, 0, 0, 0)
+        val crc = CRC32().apply { update(expected) }.value.toInt()
+        val sparse = image(
+            totalBlocks = 3,
+            chunks = listOf(
+                raw(byteArrayOf(1, 2, 3, 4)),
+                fill(1, byteArrayOf(0x5a, 0x5a, 0x5a, 0x5a)),
+                dontCare(1),
+                crcChunk(crc)
+            ),
+            checksum = crc
+        )
+        val output = ByteArrayOutputStream()
+        val result = SparseImageExpander.expand(ByteArrayInputStream(sparse), output)
+        assertArrayEquals(expected, output.toByteArray())
+        assertEquals(12L, result.expandedBytes)
+        assertEquals(1, result.rawChunks)
+        assertEquals(1, result.fillChunks)
+        assertEquals(1, result.dontCareChunks)
+        assertEquals(1, result.crcChunks)
+    }
+
+    @Test fun rejectsRawChunkWithWrongPayloadLength() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3))))
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected invalid RAW chunk rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("RAW chunk byte count")) }
+    }
+
+    @Test fun rejectsTruncatedSparseInput() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4)))).dropLast(1).toByteArray()
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected truncation rejection.")
+        } catch (expected: java.io.EOFException) { }
+    }
+
+    @Test fun rejectsImageChecksumMismatch() {
+        val sparse = image(1, listOf(raw(byteArrayOf(1, 2, 3, 4))), checksum = 123)
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream())
+            fail("Expected checksum rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("checksum")) }
+    }
+
+    @Test fun enforcesExpandedSizeLimitBeforeWriting() {
+        val sparse = image(2, listOf(raw(ByteArray(8))))
+        try {
+            SparseImageExpander.expand(ByteArrayInputStream(sparse), ByteArrayOutputStream(), maxOutputBytes = 4)
+            fail("Expected size limit rejection.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("configured limit")) }
+    }
+
+    private fun image(totalBlocks: Int, chunks: List<ByteArray>, checksum: Int = 0): ByteArray {
+        val out = ByteArrayOutputStream()
+        val h = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN)
+        h.putInt(0xed26ff3a.toInt()).putShort(1).putShort(0)
+            .putShort(28).putShort(12).putInt(4).putInt(totalBlocks)
+            .putInt(chunks.size).putInt(checksum)
+        out.write(h.array())
+        chunks.forEach { out.write(it) }
+        return out.toByteArray()
+    }
+
+    private fun raw(bytes: ByteArray): ByteArray = chunk(0xcac1, bytes.size / 4, bytes)
+    private fun fill(blocks: Int, pattern: ByteArray): ByteArray = chunk(0xcac2, blocks, pattern)
+    private fun dontCare(blocks: Int): ByteArray = chunk(0xcac3, blocks, byteArrayOf())
+    private fun crcChunk(crc: Int): ByteArray = chunk(0xcac4, 0, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(crc).array())
+
+    private fun chunk(type: Int, blocks: Int, payload: ByteArray): ByteArray {
+        val header = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+        header.putShort(type.toShort()).putShort(0).putInt(blocks).putInt(12 + payload.size)
+        return header.array() + payload
+    }
+}
