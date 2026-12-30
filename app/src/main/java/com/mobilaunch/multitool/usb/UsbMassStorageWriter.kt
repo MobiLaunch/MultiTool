@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CancellationException
 
 /** USB Mass Storage Bulk-Only Transport writer. Streams bounded chunks, not whole images. */
 class UsbMassStorageWriter(
@@ -54,7 +55,7 @@ class UsbMassStorageWriter(
     }
 
     /** Writes a raw image and zero-pads only its final logical sector when necessary. */
-    fun writeImage(input: InputStream, imageSize: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): WriteResult {
+    fun writeImage(input: InputStream, imageSize: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long, Long) -> Unit = { _, _ -> }): WriteResult {
         check(!closed) { "Writer is closed." }
         require(imageSize > 0) { "Image is empty." }
         require(imageSize <= capacity.bytes) { "Image exceeds USB device capacity." }
@@ -66,7 +67,9 @@ class UsbMassStorageWriter(
         var sourceRead = 0L
         var transferred = 0L
         var lba = 0L
+        try {
         while (transferred < transferSize) {
+            checkCancelled(shouldCancel)
             val length = minOf(buffer.size.toLong(), transferSize - transferred).toInt()
             java.util.Arrays.fill(buffer, 0, length, 0.toByte())
             val sourceLength = minOf(length.toLong(), imageSize - sourceRead).toInt()
@@ -80,12 +83,18 @@ class UsbMassStorageWriter(
             lba += blocks
             onProgress(sourceRead, imageSize)
         }
+        checkCancelled(shouldCancel)
+        } catch (cancelled: CancellationException) {
+            // Flush any completed sectors before returning; the image remains partial and must not be booted.
+            runCatching { if (transferred > 0L) synchronizeCache() }
+            throw cancelled
+        }
         synchronizeCache()
         return WriteResult(sourceRead, capacity.bytes)
     }
 
     /** Reads the image back from USB and compares source/device SHA-256 digests. */
-    fun verifyImage(input: InputStream, imageSize: Long, onProgress: (Long, Long) -> Unit = { _, _ -> }): VerificationResult {
+    fun verifyImage(input: InputStream, imageSize: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long, Long) -> Unit = { _, _ -> }): VerificationResult {
         check(!closed) { "Writer is closed." }
         require(imageSize > 0) { "Image is empty." }
         require(imageSize <= capacity.bytes) { "Image exceeds USB device capacity." }
@@ -96,6 +105,7 @@ class UsbMassStorageWriter(
         var compared = 0L
         var lba = 0L
         while (compared < imageSize) {
+            checkCancelled(shouldCancel)
             val byteCount = minOf(bufferSize.toLong(), alignedTransferSize(imageSize - compared, blockSize)).toInt()
             val blocks = byteCount / blockSize
             val deviceBytes = readBlocks(lba, blocks, byteCount)
@@ -111,9 +121,14 @@ class UsbMassStorageWriter(
             lba += blocks
             onProgress(compared, imageSize)
         }
+        checkCancelled(shouldCancel)
         val sourceHash = sourceDigest.digest().joinToString("") { "%02x".format(it) }
         val deviceHash = deviceDigest.digest().joinToString("") { "%02x".format(it) }
         return VerificationResult(sourceHash, deviceHash, sourceHash == deviceHash)
+    }
+
+    private fun checkCancelled(shouldCancel: () -> Boolean) {
+        if (shouldCancel()) throw CancellationException("USB operation cancelled by user.")
     }
 
     private fun readBlocks(lba: Long, blocks: Int, length: Int): ByteArray {
