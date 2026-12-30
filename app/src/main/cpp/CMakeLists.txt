@@ -32,7 +32,9 @@ ExternalProject_Add(wimlib_external
         sh "${CMAKE_CURRENT_LIST_DIR}/build_wimlib.sh" "<SOURCE_DIR>" "${WIMLIB_OUTPUT_DIR}" "${WIMLIB_HOST}"
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS "${WIMLIB_OUTPUT_DIR}/libwim.so"
-    LOG_DOWNLOAD ON LOG_BUILD ON
+    LOG_DOWNLOAD ON
+    LOG_BUILD OFF
+    USES_TERMINAL_BUILD TRUE
 )
 add_library(wimlib SHARED IMPORTED GLOBAL)
 set_target_properties(wimlib PROPERTIES IMPORTED_LOCATION "${WIMLIB_OUTPUT_DIR}/libwim.so")
