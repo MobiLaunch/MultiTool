@@ -112,4 +112,22 @@ class Iso9660FileCatalogTest {
             }
         } finally { Files.deleteIfExists(path) }
     }
+    @Test fun preservesOutOfBoundsFileMetadataButRefusesToStreamIt() {
+        val path = Files.createTempFile("multitool-iso-out-of-bounds", ".iso")
+        try {
+            buildIso(path).use { channel ->
+                val root = ByteArray(2048)
+                channel.read(ByteBuffer.wrap(root), 20L * 2048)
+                val bootRecordOffset = 34 + 34 + (33 + "SOURCES".length + 1)
+                writeBoth(root, bootRecordOffset + 10, 1_000_000L)
+                channel.write(ByteBuffer.wrap(root), 20L * 2048)
+                val catalog = Iso9660FileCatalog.inspect(channel, channel.size())
+                assertTrue(catalog.files.any { it.path == "BOOT.WIM" && !it.extentInBounds })
+                assertTrue(catalog.warnings.any { it.contains("cannot be streamed") })
+                assertThrows(IllegalArgumentException::class.java) { catalog.sourceFiles() }
+                assertThrows(IllegalArgumentException::class.java) { catalog.open("BOOT.WIM") }
+            }
+        } finally { Files.deleteIfExists(path) }
+    }
+
 }

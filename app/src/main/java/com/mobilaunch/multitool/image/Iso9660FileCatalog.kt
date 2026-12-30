@@ -23,11 +23,12 @@ class Iso9660FileCatalog private constructor(
         val extentLba: Long,
         val sizeBytes: Long,
         val interleaved: Boolean,
-        val multiExtent: Boolean
+        val multiExtent: Boolean,
+        val extentInBounds: Boolean = true
     )
 
     fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
-        val unsupported = files.filter { it.interleaved || it.multiExtent }
+        val unsupported = files.filter { it.interleaved || it.multiExtent || !it.extentInBounds }
         require(unsupported.isEmpty()) {
             "ISO contains files with unsupported interleaved or multi-extent layouts; refusing to build an incomplete manifest."
         }
@@ -38,7 +39,7 @@ class Iso9660FileCatalog private constructor(
     fun open(path: String): InputStream {
         val entry = files.singleOrNull { it.path.equals(path.replace('\\', '/'), true) }
             ?: throw IllegalArgumentException("ISO source file was not found uniquely: $path")
-        require(!entry.interleaved && !entry.multiExtent) {
+        require(!entry.interleaved && !entry.multiExtent && entry.extentInBounds) {
             "ISO source uses an unsupported interleaved or multi-extent layout: ${entry.path}."
         }
         val start = Math.multiplyExact(entry.extentLba, SECTOR.toLong())
@@ -166,7 +167,7 @@ class Iso9660FileCatalog private constructor(
                             }
                             if (multiExtent) warnings += "Multi-extent ISO file is not streamable yet: $path."
                             if (interleaved) warnings += "Interleaved ISO file is not streamable yet: $path."
-                            files += FileEntry(path, extent, size, interleaved, multiExtent)
+                            files += FileEntry(path, extent, size, interleaved, multiExtent, extentInBounds)
                         }
                     }
                     cursor += length
