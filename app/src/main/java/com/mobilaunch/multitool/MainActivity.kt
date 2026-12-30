@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
             var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
             var progress by remember { mutableStateOf(0f) }
             var isWriting by remember { mutableStateOf(false) }
+            val cancelRequested = remember { AtomicBoolean(false) }
             var confirmFlash by remember { mutableStateOf(false) }
             var recoveryImages by remember { mutableStateOf<List<ChromeOsRecoveryImage>>(emptyList()) }
             var recoverySearch by remember { mutableStateOf("") }
@@ -364,8 +366,11 @@ class MainActivity : ComponentActivity() {
                                     Text("No USB devices detected. Connect a drive with a USB-C/OTG adapter.")
                                 } else {
                                     devices.forEach { device ->
-                                        val label = device.productName?.toString()?.takeIf { it.isNotBlank() }
-                                            ?: ("USB device " + device.vendorId + ":" + device.productId)
+                                        val productLabel = device.productName?.toString()?.takeIf { it.isNotBlank() }
+                                            ?: "USB mass-storage device"
+                                        val label = productLabel + " · VID:PID " +
+                                            String.format(Locale.US, "%04X:%04X", device.vendorId, device.productId) +
+                                            " · ID " + device.deviceId
                                         OutlinedButton(
                                             modifier = Modifier.fillMaxWidth(),
                                             enabled = !isWriting,
@@ -406,11 +411,19 @@ class MainActivity : ComponentActivity() {
                                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                                     Text((progress * 100).toInt().toString() + "%")
                                 }
-                                Button(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = !isWriting && imageUri != null && (imageSize ?: 0L) > 0L && selectedDeviceName != null,
-                                    onClick = { confirmFlash = true }
-                                ) { Text(if (isWriting) "Writing image…" else "Flash USB drive") }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = !isWriting && imageUri != null && (imageSize ?: 0L) > 0L && selectedDeviceName != null,
+                                        onClick = { confirmFlash = true }
+                                    ) { Text("Flash USB drive") }
+                                    if (isWriting) {
+                                        OutlinedButton(onClick = {
+                                            cancelRequested.set(true)
+                                            status = "Cancellation requested · finishing the current USB transfer and flushing completed data…"
+                                        }) { Text("Cancel") }
+                                    }
+                                }
                             }
                         }
 
@@ -439,6 +452,7 @@ class MainActivity : ComponentActivity() {
                                 val targetName = selectedDeviceName
                                 val size = imageSize
                                 if (uri == null || targetName == null || size == null) return@Button
+                                cancelRequested.set(false)
                                 isWriting = true
                                 progress = 0f
                                 status = "Opening USB device…"
@@ -498,7 +512,7 @@ class MainActivity : ComponentActivity() {
                                                 ?: error("Could not reopen the selected image for writing.")
                                             val writeSize = expandedSparseFile?.length() ?: size
                                             val written = writeInput.use {
-                                                writer.writeImage(it, writeSize) { done, total ->
+                                                writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                     runOnUiThread {
                                                         progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                         status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
@@ -509,7 +523,7 @@ class MainActivity : ComponentActivity() {
                                                 ?: contentResolver.openInputStream(uri)
                                                 ?: error("Could not reopen the selected image for verification.")
                                             val verified = verifyInput.use {
-                                                writer.verifyImage(it, writeSize) { done, total ->
+                                                writer.verifyImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                     runOnUiThread {
                                                         progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                         status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
@@ -529,8 +543,12 @@ class MainActivity : ComponentActivity() {
                                     } catch (t: Throwable) {
                                         expandedSparseFile?.delete()
                                         runOnUiThread {
-                                            status = "Flash failed: " + (t.message ?: t.javaClass.simpleName) +
-                                                ". The drive may be incomplete; do not boot from it."
+                                            status = if (cancelRequested.get()) {
+                                                "Cancelled. Completed data was flushed where possible, but the USB drive contains an incomplete image. Do not boot from it; restart the flash from the beginning."
+                                            } else {
+                                                "Flash failed: " + (t.message ?: t.javaClass.simpleName) +
+                                                    ". The drive may be incomplete; do not boot from it."
+                                            }
                                             isWriting = false
                                         }
                                     }
