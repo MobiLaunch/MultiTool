@@ -17,7 +17,8 @@ object Fat32WindowsMediaPipeline {
     data class Result(
         val format: UsbMassStorageWriter.Fat32FormatResult,
         val files: List<Fat32FileDataWriter.Result>,
-        val directoryCommit: UsbMassStorageWriter.Fat32DirectoryCommitResult
+        val directoryCommit: UsbMassStorageWriter.Fat32DirectoryCommitResult,
+        val sourceSha256ByDestinationPath: Map<String, String>
     ) {
         val sourceBytesWritten: Long get() = files.sumOf { it.sourceBytes }
         val fileBytesVerified: Long get() = files.sumOf { it.deviceBytesVerified }
@@ -41,7 +42,10 @@ object Fat32WindowsMediaPipeline {
             if (shouldCancel()) throw CancellationException("Windows FAT32 media creation cancelled.")
         }
 
-        // Complete all non-destructive consistency checks before formatting the target.
+        // Validate every source stream before the first destructive operation.
+        val preflight = WindowsSourcePreflight.inspect(manifest, openSource, shouldCancel) { stage, done, total ->
+            onProgress(stage, done, total)
+        }
         checkCancelled()
         val formatResult = formatVolume(layout, metadataWrites, shouldCancel) { done, total ->
             onProgress("format", done, total)
@@ -62,6 +66,10 @@ object Fat32WindowsMediaPipeline {
                 require(result.sourceSha256 == result.deviceSha256) {
                     "Read-back verification failed for ${file.destinationPath}."
                 }
+                val expectedHash = preflight.sha256ByDestinationPath.getValue(file.destinationPath.lowercase(Locale.ROOT))
+                require(result.sourceSha256 == expectedHash) {
+                    "Source content changed after preflight for ${file.destinationPath}; destination will not be committed."
+                }
                 fileResults += result
             }
         }
@@ -70,7 +78,7 @@ object Fat32WindowsMediaPipeline {
         val directoryResult = commitDirectories(layout, directories, shouldCancel) { done, total ->
             onProgress("directories-and-FAT", done, total)
         }
-        return Result(formatResult, fileResults, directoryResult)
+        return Result(formatResult, fileResults, directoryResult, preflight.sha256ByDestinationPath)
     }
 
     private fun validatePlans(
@@ -80,6 +88,15 @@ object Fat32WindowsMediaPipeline {
         directories: Fat32DirectoryTreePlanner.Plan
     ) {
         require(layout.bytesPerSector in setOf(512, 1024, 2048, 4096) && layout.sectorsPerCluster > 0)
+        require(manifest.files.isNotEmpty()) { "Windows file manifest is empty." }
+        val manifestBytes = manifest.files.fold(0L) { sum, file -> Math.addExact(sum, file.sizeBytes) }
+        require(manifestBytes == manifest.totalSourceBytes) { "Windows manifest byte total is inconsistent." }
+        require(manifest.requiredFreeBytes >= manifest.totalSourceBytes && manifest.availableBytes >= manifest.requiredFreeBytes) {
+            "Windows manifest capacity preflight is inconsistent."
+        }
+        require(manifest.files.map { it.destinationPath.lowercase(Locale.ROOT) }.distinct().size == manifest.files.size) {
+            "Windows manifest contains duplicate destination paths."
+        }
         require(manifest.files.size == allocation.files.size) {
             "Windows file manifest and FAT32 allocation contain different file counts."
         }

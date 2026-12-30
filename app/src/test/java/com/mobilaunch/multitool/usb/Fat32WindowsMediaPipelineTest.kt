@@ -5,8 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CancellationException
+import java.security.MessageDigest
 
 class Fat32WindowsMediaPipelineTest {
+    private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
     private fun layout() = Fat32Formatter.Layout(
         partitionStartLba = 2048L, partitionSectors = 131072L,
         bytesPerSector = 512, sectorsPerCluster = 8, fatSectors = 128L,
@@ -35,18 +38,31 @@ class Fat32WindowsMediaPipelineTest {
             formatVolume = { _, _, _, _ -> events += "format"; UsbMassStorageWriter.Fat32FormatResult(0, 0, 6) },
             writeFile = { _, file, _, _, _ ->
                 events += "file:${file.path}"
-                Fat32FileDataWriter.Result(file.sizeBytes, file.sizeBytes, "hash", "hash")
+                run { val bytes = ByteArray(file.sizeBytes.toInt()); Fat32FileDataWriter.Result(file.sizeBytes, file.sizeBytes, hash(bytes), hash(bytes)) }
             },
             commitDirectories = { _, _, _, _ ->
                 events += "commit"
                 UsbMassStorageWriter.Fat32DirectoryCommitResult(10, 10, directories.directories.size, directories.fatSectorWrites.size)
             }
         )
-        assertEquals("format", events.first())
+        assertTrue(events.indexOfFirst { it == "format" } > events.indexOfFirst { it.startsWith("open:") })
         assertEquals("commit", events.last())
         assertEquals(2, result.files.size)
         assertEquals(12L, result.sourceBytesWritten)
         assertEquals(directories.directories.size, result.directoryCommit.directoriesWritten)
+    }
+
+    @Test fun rejectsTruncatedSourceBeforeFormatting() {
+        val (manifest, allocation, directories) = fixture()
+        var formatted = false
+        assertThrows(java.io.EOFException::class.java) {
+            Fat32WindowsMediaPipeline.execute(layout(), emptyList(), manifest, allocation, directories,
+                { ByteArrayInputStream(ByteArray(1)) },
+                { _, _, _, _ -> formatted = true; UsbMassStorageWriter.Fat32FormatResult(0, 0, 6) },
+                { _, _, _, _, _ -> error("Must not write files.") },
+                { _, _, _, _ -> error("Must not commit.") })
+        }
+        assertFalse(formatted)
     }
 
     @Test fun rejectsManifestAllocationMismatchBeforeFormatting() {
