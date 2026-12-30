@@ -234,7 +234,7 @@ class WindowsIsoInspectorTest {
                   val catalog = Iso9660FileCatalog.inspect(channel, image.size.toLong())
                   val mediaPlan = WindowsUsbMediaPreparer.prepare(catalog, 16L * 1024L * 1024L * 1024L, 512)
                   assertTrue("Unexpected UDF-aware media plan: $mediaPlan",
-                      mediaPlan is WindowsUsbMediaPreparer.Result.RequiresWimSplit))
+                      mediaPlan is WindowsUsbMediaPreparer.Result.RequiresWimSplit)
             }
 
             // Rebuild the LVD with a real Type-2 virtual partition map and
