@@ -139,6 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [4bd80b7](https://github.com/MobiLaunch/MultiTool/commit/4bd80b7debe817e2dcd844c8512b3f81e0c5a68f) | Correct FAT32 directory writer test partition geometry; cancellation test exposed a separate zero-filled read-back fixture | FAIL — Android CI run [#122](https://github.com/MobiLaunch/MultiTool/actions/runs/52842530675); cancellation fixture corrected in follow-up, CI pending |
 | [f17a9fd](https://github.com/MobiLaunch/MultiTool/commit/f17a9fd41ae1617f76f915a4422dc230782243f0) | Remove duplicate planner import; directory writer test revealed inconsistent partition geometry | FAIL — Android CI run [#118](https://github.com/MobiLaunch/MultiTool/actions/runs/52842158805); fixture corrected in follow-up, CI pending |
 | [78400c9](https://github.com/MobiLaunch/MultiTool/commit/78400c95f66a79b4ff7e55aa8d6f30cc386f6f87) | Add bounded directory-data and FAT-sector helper writers alongside combined commit path | PASS — Android CI run [#116](https://github.com/MobiLaunch/MultiTool/actions/runs/52841700643) |
 | [78400c9](https://github.com/MobiLaunch/MultiTool/commit/78400c95f66a79b4ff7e55aa8d6f30cc386f6f87) | Add bounded directory-data and mirrored FAT write helpers; duplicate import with combined committer caused compilation failure | FAIL — Android CI run [#117](https://github.com/MobiLaunch/MultiTool/actions/runs/52841803703); duplicate removed in follow-up, CI pending |
