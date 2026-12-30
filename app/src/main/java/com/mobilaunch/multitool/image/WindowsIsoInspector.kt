@@ -77,11 +77,11 @@ object WindowsIsoInspector {
             else -> "platform 0x" + platform.toString(16)
         }
         if (!bootable) warnings += "El Torito default entry is not marked bootable."
-        val catalog = if (bootable) runCatching { Iso9660FileCatalog.inspect(channel, imageSize) }
+        val fileCatalog = if (bootable) runCatching { Iso9660FileCatalog.inspect(channel, imageSize) }
             .onFailure { warnings += "ISO file catalog could not be fully inspected: ${it.message ?: "unknown error"}." }
             .getOrNull() else null
-        if (catalog != null) warnings += catalog.warnings
-        val files = catalog?.files?.associate { it.path.uppercase(java.util.Locale.ROOT) to it.sizeBytes } ?: emptyMap()
+        if (fileCatalog != null) warnings += fileCatalog.warnings
+        val files = fileCatalog?.files?.associate { it.path.uppercase(java.util.Locale.ROOT) to it.sizeBytes } ?: emptyMap()
         val isoInstallWim = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
         val isoInstallEsd = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
         val udfInstallWim = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
