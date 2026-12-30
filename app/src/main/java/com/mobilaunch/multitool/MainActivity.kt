@@ -1,3 +1,177 @@
+package com.mobilaunch.multitool
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mobilaunch.multitool.recovery.ChromeOsRecoveryCatalog
+import com.mobilaunch.multitool.recovery.ChromeOsRecoveryImage
+import com.mobilaunch.multitool.recovery.BrunchFramework
+import com.mobilaunch.multitool.recovery.BrunchArchivePreparer
+import com.mobilaunch.multitool.recovery.BrunchBundleExporter
+import com.mobilaunch.multitool.recovery.BrunchRelease
+import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
+import com.mobilaunch.multitool.usb.UsbMassStorageWriter
+import com.mobilaunch.multitool.image.DiskImageInspector
+import com.mobilaunch.multitool.image.SparseImageExpander
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicBoolean
+
+class MainActivity : ComponentActivity() {
+    private lateinit var usbManager: UsbManager
+    private var permissionCallback: ((UsbDevice?) -> Unit)? = null
+
+    private val permissionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_USB_PERMISSION) return
+            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+            val requestedName = intent.getStringExtra(EXTRA_DEVICE_NAME)
+            val device = usbManager.deviceList.values.firstOrNull { it.deviceName == requestedName }
+            permissionCallback?.invoke(if (granted) device else null)
+            permissionCallback = null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+        val filter = IntentFilter(ACTION_USB_PERMISSION)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(permissionReceiver, filter)
+        }
+
+        setContent {
+            val scope = rememberCoroutineScope()
+            var imageUri by remember { mutableStateOf<Uri?>(null) }
+            var imageName by remember { mutableStateOf("No image selected") }
+            var imageSize by remember { mutableStateOf<Long?>(null) }
+            var imageInspection by remember { mutableStateOf<DiskImageInspector.Report?>(null) }
+            var inspectingImage by remember { mutableStateOf(false) }
+            var devices by remember { mutableStateOf(usbManager.deviceList.values.toList()) }
+            var selectedDeviceName by remember { mutableStateOf<String?>(null) }
+            var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
+            var progress by remember { mutableStateOf(0f) }
+            var isWriting by remember { mutableStateOf(false) }
+            val cancelRequested = remember { AtomicBoolean(false) }
+            var confirmFlash by remember { mutableStateOf(false) }
+            var recoveryImages by remember { mutableStateOf<List<ChromeOsRecoveryImage>>(emptyList()) }
+            var recoverySearch by remember { mutableStateOf("") }
+            var flexCatalog by remember { mutableStateOf(false) }
+            var recoveryStatus by remember { mutableStateOf("Official Google recovery images can be searched and downloaded here.") }
+            var catalogLoading by remember { mutableStateOf(false) }
+            var downloadingRecovery by remember { mutableStateOf(false) }
+            var selectedBrunchProfile by remember { mutableStateOf(BrunchHardwareProfile.all.first()) }
+            var brunchRelease by remember { mutableStateOf<BrunchRelease?>(null) }
+            var brunchArchive by remember { mutableStateOf<File?>(null) }
+            var preparedBrunchDirectory by remember { mutableStateOf<File?>(null) }
+            var preparingBrunch by remember { mutableStateOf(false) }
+            var exportingBrunch by remember { mutableStateOf(false) }
+            var brunchStatus by remember { mutableStateOf("Select your PC processor family to find the matching Brunch recovery board.") }
+            var brunchLoading by remember { mutableStateOf(false) }
+            var downloadingBrunch by remember { mutableStateOf(false) }
+
+            val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: SecurityException) { }
+                    imageUri = uri
+                    imageInspection = null
+                    imageName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "Selected image"
+                    imageSize = querySize(uri)
+                    status = if (imageSize != null && imageSize!! > 0) {
+                        "Image ready · " + formatBytes(imageSize!!)
+                    } else {
+                        "Could not determine image size. Choose a local file with a known size."
+                    }
+                }
+            }
+
+            val exportBrunchBundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destinationUri ->
+                if (destinationUri != null) {
+                    val directory = preparedBrunchDirectory
+                    val recoveryUri = imageUri
+                    if (directory == null) brunchStatus = "Prepare the Brunch framework before exporting it."
+                    else if (recoveryUri == null || imageSize == null || imageSize!! <= 0) brunchStatus = "Select a ChromeOS recovery .bin image before exporting the Linux build kit."
+                    else {
+                        exportingBrunch = true
+                        brunchStatus = "Packaging Brunch framework, recovery image and Linux builder…"
+                        val recoveryLabel = imageName
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val source = contentResolver.openInputStream(recoveryUri) ?: error("Could not open the selected recovery image.")
+                                val output = contentResolver.openOutputStream(destinationUri, "w") ?: error("Android could not open the selected export destination.")
+                                val result = source.use { input -> output.use { out -> BrunchBundleExporter.writeLinuxBuildKit(directory, input, out, recoveryLabel) } }
+                                runOnUiThread { brunchStatus = "Linux build kit exported · " + result.fileCount + " files · " + formatBytes(result.totalBytes) + " recovery image · SHA-256 manifest included."; exportingBrunch = false }
+                            } catch (t: Throwable) { runOnUiThread { brunchStatus = "Build kit export failed: " + (t.message ?: t.javaClass.simpleName); exportingBrunch = false } }
+                        }
+                    }
+                }
+            }
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Scaffold { padding ->
+                    Column(
+                        Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text("MultiTool", style = MaterialTheme.typography.headlineLarge)
+                        Text("Bootable media, built from Android.", style = MaterialTheme.typography.titleMedium)
+
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("1 · Select disk image", style = MaterialTheme.typography.titleLarge)
+                                Text(imageName, style = MaterialTheme.typography.bodyMedium)
+                                imageSize?.let { Text(formatBytes(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !isWriting && !inspectingImage, onClick = { picker.launch(arrayOf("*/*")) }) {
+                                        Text("Choose image")
+                                    }
+                                    OutlinedButton(enabled = imageUri != null && (imageSize ?: 0L) > 0L && !isWriting && !inspectingImage, onClick = {
+                                        val sourceUri = imageUri
+                                        val sourceSize = imageSize
+                                        if (sourceUri != null && sourceSize != null) {
+                                            inspectingImage = true
+                                            imageInspection = null
                                             scope.launch(Dispatchers.IO) {
                                                 try {
                                                     val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
@@ -39,3 +213,396 @@
                                 Text(if (flexCatalog) "Browse Google's ChromeOS Flex installer images. Downloads are checked against the published size and SHA-1 before use." else "Browse official Chromebook recovery images by model, board, or manufacturer. Downloads are checked against Google's published size and SHA-1 before use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = { flexCatalog = false; recoveryImages = emptyList(); recoveryStatus = "Chromebook recovery catalog selected." }) { Text("ChromeOS") }
+                                    OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = { flexCatalog = true; recoveryImages = emptyList(); recoveryStatus = "ChromeOS Flex catalog selected." }) { Text("ChromeOS Flex") }
+                                }
+                                OutlinedTextField(value = recoverySearch, onValueChange = { recoverySearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (flexCatalog) "Search Flex version or board" else "Search model, manufacturer, or board") })
+                                OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
+                                    catalogLoading = true
+                                    recoveryStatus = if (flexCatalog) "Loading Google's ChromeOS Flex catalog…" else "Loading Google's Chromebook recovery catalog…"
+                                    val loadFlex = flexCatalog
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            val result = if (loadFlex) ChromeOsRecoveryCatalog.fetchFlex() else ChromeOsRecoveryCatalog.fetch()
+                                            runOnUiThread { recoveryImages = result; recoveryStatus = "Loaded " + result.size + (if (loadFlex) " ChromeOS Flex entries from Google." else " Chromebook recovery entries from Google."); catalogLoading = false }
+                                        } catch (t: Throwable) {
+                                            runOnUiThread { recoveryStatus = "Catalog unavailable: " + (t.message ?: "network error"); catalogLoading = false }
+                                        }
+                                    }
+                                }) { Text(if (catalogLoading) "Loading…" else if (recoveryImages.isEmpty()) "Load catalog" else "Refresh catalog") }
+                                Text(recoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val filteredImages = recoveryImages.filter { entry ->
+                                    val term = recoverySearch.trim()
+                                    term.isEmpty() || listOf(entry.name, entry.model, entry.manufacturer, entry.board, entry.version).any { it.contains(term, ignoreCase = true) }
+                                }.take(8)
+                                filteredImages.forEach { entry ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(entry.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(listOf(entry.manufacturer, entry.board, entry.version, entry.channel).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
+                                            downloadingRecovery = true
+                                            recoveryStatus = "Downloading and verifying " + entry.name + "…"
+                                            scope.launch(Dispatchers.IO) {
+                                                try {
+                                                    val file = ChromeOsRecoveryCatalog.downloadAndVerify(entry, cacheDir) { done, total ->
+                                                        runOnUiThread { recoveryStatus = "Downloading " + formatBytes(done) + if (total > 0) " of " + formatBytes(total) else "" }
+                                                    }
+                                                    runOnUiThread {
+                                                        imageUri = Uri.fromFile(file)
+                                                        imageInspection = null
+                                                        imageName = file.name
+                                                        imageSize = file.length()
+                                                        status = "Verified Google recovery image · " + formatBytes(file.length())
+                                                        recoveryStatus = "Download verified. Recovery image is selected for flashing."
+                                                        downloadingRecovery = false
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    runOnUiThread { recoveryStatus = "Download failed: " + (t.message ?: t.javaClass.simpleName); downloadingRecovery = false }
+                                                }
+                                            }
+                                        }) { Text(if (downloadingRecovery) "Downloading…" else "Download & verify") }
+                                    }
+                                }
+                                if (recoveryImages.isNotEmpty() && filteredImages.isEmpty()) Text("No matching recovery images. Try a board codename or shorter model name.")
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Brunch framework", style = MaterialTheme.typography.titleLarge)
+                                Text("Prepare the official Brunch framework and identify the recovery board that matches your PC. This downloads the framework archive only; image assembly is a separate Linux-based step.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Processor compatibility", style = MaterialTheme.typography.titleSmall)
+                                BrunchHardwareProfile.all.forEach { profile ->
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !brunchLoading && !downloadingBrunch,
+                                        onClick = {
+                                            selectedBrunchProfile = profile
+                                            recoverySearch = profile.recoveryBoard
+                                            flexCatalog = false
+                                            recoveryStatus = "Search the Chromebook recovery catalog for board " + profile.recoveryBoard + "."
+                                        }
+                                    ) { Text((if (selectedBrunchProfile == profile) "✓ " else "") + profile.label + " · " + profile.recoveryBoard) }
+                                }
+                                Text(selectedBrunchProfile.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(enabled = !brunchLoading && !downloadingBrunch, onClick = {
+                                    brunchLoading = true
+                                    brunchStatus = "Checking the official Brunch GitHub release…"
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            val latest = BrunchFramework.fetchLatest()
+                                            runOnUiThread {
+                                                brunchRelease = latest
+                                                brunchStatus = latest.tag + " · " + formatBytes(latest.size) + " · SHA-256 available"
+                                                brunchLoading = false
+                                            }
+                                        } catch (t: Throwable) {
+                                            runOnUiThread { brunchStatus = "Release lookup failed: " + (t.message ?: "network error"); brunchLoading = false }
+                                        }
+                                    }
+                                }) { Text(if (brunchLoading) "Checking…" else if (brunchRelease == null) "Check latest Brunch release" else "Refresh Brunch release") }
+                                brunchRelease?.let { release ->
+                                    Text(release.assetName, style = MaterialTheme.typography.bodyMedium)
+                                    Text("Official release · " + formatBytes(release.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(enabled = !downloadingBrunch && !brunchLoading, onClick = {
+                                        downloadingBrunch = true
+                                        brunchArchive = null
+                                        preparedBrunchDirectory = null
+                                        brunchStatus = "Downloading and SHA-256 verifying Brunch…"
+                                        scope.launch(Dispatchers.IO) {
+                                            try {
+                                                val archive = BrunchFramework.downloadAndVerify(release, cacheDir) { done, total ->
+                                                    runOnUiThread { brunchStatus = "Downloading Brunch · " + formatBytes(done) + if (total > 0) " of " + formatBytes(total) else "" }
+                                                }
+                                                runOnUiThread {
+                                                    brunchArchive = archive
+                                                    brunchStatus = "Framework verified · " + archive.name + " · " + formatBytes(archive.length()) + ". Inspect and prepare its four installer files next."
+                                                    downloadingBrunch = false
+                                                }
+                                            } catch (t: Throwable) {
+                                                runOnUiThread { brunchStatus = "Brunch download failed: " + (t.message ?: t.javaClass.simpleName); downloadingBrunch = false }
+                                            }
+                                        }
+                                    }) { Text(if (downloadingBrunch) "Downloading…" else "Download & verify framework") }
+                                    brunchArchive?.let { archive ->
+                                        OutlinedButton(enabled = !preparingBrunch && !downloadingBrunch, onClick = {
+                                            preparingBrunch = true
+                                            brunchStatus = "Inspecting archive and safely extracting installer files…"
+                                            scope.launch(Dispatchers.IO) {
+                                                try {
+                                                    val prepared = BrunchArchivePreparer.prepare(archive, cacheDir, release.tag)
+                                                    runOnUiThread {
+                                                        preparedBrunchDirectory = prepared.directory
+                                                        brunchStatus = "Prepared and checked 4 files · " + formatBytes(prepared.totalBytes) + ". Recovery image still required."
+                                                        preparingBrunch = false
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    runOnUiThread {
+                                                        brunchStatus = "Framework preparation failed: " + (t.message ?: t.javaClass.simpleName)
+                                                        preparingBrunch = false
+                                                    }
+                                                }
+                                            }
+                                        }) { Text(if (preparingBrunch) "Preparing…" else "Inspect & prepare framework files") }
+                                    }
+                                    preparedBrunchDirectory?.let { directory ->
+                                        Text("Prepared folder: " + directory.name, style = MaterialTheme.typography.bodySmall)
+                                        Text("Contains chromeos-install.sh, efi_legacy.img, efi_secure.img and rootc.img.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Choose an official ChromeOS recovery .bin above before exporting. The build kit includes a Linux helper that creates a disk image file; it never selects or overwrites a physical disk.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Button(modifier = Modifier.fillMaxWidth(), enabled = !exportingBrunch && !preparingBrunch && imageUri != null && (imageSize ?: 0L) > 0L, onClick = {
+                                            val tag = brunchRelease?.tag?.replace(Regex("[^A-Za-z0-9._-]"), "_") ?: "framework"
+                                            exportBrunchBundle.launch("MultiTool-Brunch-" + tag + "-Build-Kit.zip")
+                                        }) { Text(if (exportingBrunch) "Exporting build kit…" else "Export Linux image build kit (ZIP)") }
+                                    }
+                                }
+                                Text(brunchStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Brunch requires a compatible x86-64 UEFI PC and a Linux environment for its installer. It is not compatible with ARM Android devices or virtual machines. Preparing the framework does not create a bootable image or write a USB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("2 · USB target", style = MaterialTheme.typography.titleLarge)
+                                    OutlinedButton(enabled = !isWriting, onClick = {
+                                        devices = usbManager.deviceList.values.toList()
+                                        status = if (devices.isEmpty()) "No USB devices detected. Connect a drive using an OTG adapter."
+                                            else "Choose the USB mass-storage device to grant access."
+                                    }) { Text("Refresh") }
+                                }
+                                if (devices.isEmpty()) {
+                                    Text("No USB devices detected. Connect a drive with a USB-C/OTG adapter.")
+                                } else {
+                                    devices.forEach { device ->
+                                        val productLabel = device.productName?.toString()?.takeIf { it.isNotBlank() }
+                                            ?: "USB mass-storage device"
+                                        val label = productLabel + " · VID:PID " +
+                                            String.format(Locale.US, "%04X:%04X", device.vendorId, device.productId) +
+                                            " · ID " + device.deviceId
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            enabled = !isWriting,
+                                            onClick = {
+                                                if (usbManager.hasPermission(device)) {
+                                                    selectedDeviceName = device.deviceName
+                                                    status = "Target selected: " + label
+                                                } else {
+                                                    permissionCallback = { grantedDevice ->
+                                                        if (grantedDevice != null) {
+                                                            selectedDeviceName = grantedDevice.deviceName
+                                                            status = "USB access granted. Target selected: " + label
+                                                        } else status = "USB permission was denied."
+                                                    }
+                                                    val request = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
+                                                        .putExtra(EXTRA_DEVICE_NAME, device.deviceName)
+                                                    val pending = PendingIntent.getBroadcast(
+                                                        this@MainActivity, device.deviceId, request,
+                                                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                                    )
+                                                    usbManager.requestPermission(device, pending)
+                                                    status = "Waiting for Android USB permission…"
+                                                }
+                                            }
+                                        ) {
+                                            Text(if (selectedDeviceName == device.deviceName) "✓ " + label + " · Selected" else label)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("3 · Flash image", style = MaterialTheme.typography.titleLarge)
+                                Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (isWriting) {
+                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                    Text((progress * 100).toInt().toString() + "%")
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = !isWriting && imageUri != null && (imageSize ?: 0L) > 0L && selectedDeviceName != null,
+                                        onClick = { confirmFlash = true }
+                                    ) { Text("Flash USB drive") }
+                                    if (isWriting) {
+                                        OutlinedButton(onClick = {
+                                            cancelRequested.set(true)
+                                            status = "Cancellation requested · finishing the current USB transfer and flushing completed data…"
+                                        }) { Text("Cancel") }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            "Flashing permanently overwrites the selected USB drive. Keep the phone connected to power and do not disconnect the drive during writing.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text("ChromeOS recovery · Brunch · macOS recovery · OpenCore EFI", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                if (confirmFlash) {
+                    AlertDialog(
+                        onDismissRequest = { confirmFlash = false },
+                        title = { Text("Erase and flash USB drive?") },
+                        text = {
+                            Text("This permanently overwrites the selected USB device with " + imageName +
+                                " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") +
+                                "). Confirm that the target is the correct drive.")
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                confirmFlash = false
+                                val uri = imageUri
+                                val targetName = selectedDeviceName
+                                val size = imageSize
+                                if (uri == null || targetName == null || size == null) return@Button
+                                cancelRequested.set(false)
+                                isWriting = true
+                                progress = 0f
+                                status = "Opening USB device…"
+                                scope.launch(Dispatchers.IO) {
+                                    var expandedSparseFile: File? = null
+                                    try {
+                                        val initialInspection = contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                                            FileInputStream(descriptor.fileDescriptor).channel.use { channel ->
+                                                DiskImageInspector.inspect(channel, size)
+                                            }
+                                        } ?: error("Could not open the selected image for safety inspection.")
+                                        if (initialInspection.format == "Android sparse") {
+                                            runOnUiThread { status = "Expanding Android sparse image into a verified raw image…" }
+                                            val expanded = File(cacheDir, "multitool-expanded-${System.currentTimeMillis()}.img")
+                                            try {
+                                                val source = contentResolver.openInputStream(uri) ?: error("Could not reopen sparse image.")
+                                                val output = expanded.outputStream()
+                                                val result = source.use { input ->
+                                                    output.use { out ->
+                                                        SparseImageExpander.expand(input, out) { done, total ->
+                                                            runOnUiThread {
+                                                                progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
+                                                                status = "Expanding sparse image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                check(expanded.length() == result.expandedBytes) { "Expanded image size verification failed." }
+                                                expandedSparseFile = expanded
+                                            } catch (t: Throwable) {
+                                                expanded.delete()
+                                                throw t
+                                            }
+                                        }
+                                        val preflight = expandedSparseFile?.let { expanded ->
+                                            FileInputStream(expanded).channel.use { channel ->
+                                                DiskImageInspector.inspect(channel, expanded.length())
+                                            }
+                                        } ?: initialInspection
+                                        if (!preflight.valid && preflight.format != "Unknown") {
+                                            expandedSparseFile?.delete()
+                                            error("Flash blocked by image safety check: " + preflight.summary)
+                                        }
+                                        if (preflight.format == "Unknown") {
+                                            runOnUiThread { status = "Warning: image format is unknown; proceeding only after your confirmation." }
+                                        } else {
+                                            runOnUiThread { status = "Preflight passed · " + preflight.format + " · opening USB device…" }
+                                        }
+                                        val device = usbManager.deviceList[targetName]
+                                            ?: error("The selected USB device was disconnected.")
+                                        check(usbManager.hasPermission(device)) { "USB permission expired. Select the drive again." }
+                                        val connection = usbManager.openDevice(device)
+                                            ?: error("Android could not open the USB device.")
+                                        val results = UsbMassStorageWriter(connection, device).use { writer ->
+                                            val writeInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                ?: contentResolver.openInputStream(uri)
+                                                ?: error("Could not reopen the selected image for writing.")
+                                            val writeSize = expandedSparseFile?.length() ?: size
+                                            val written = writeInput.use {
+                                                writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
+                                                    runOnUiThread {
+                                                        progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
+                                                        status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                    }
+                                                }
+                                            }
+                                            val verifyInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                ?: contentResolver.openInputStream(uri)
+                                                ?: error("Could not reopen the selected image for verification.")
+                                            val verified = verifyInput.use {
+                                                writer.verifyImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
+                                                    runOnUiThread {
+                                                        progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
+                                                        status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
+                                                    }
+                                                }
+                                            }
+                                            Pair(written, verified)
+                                        }
+                                        check(results.second.matches) { "SHA-256 read-back hashes do not match." }
+                                        expandedSparseFile?.delete()
+                                        runOnUiThread {
+                                            progress = 1f
+                                            status = "Verified · " + formatBytes(results.first.bytesWritten) +
+                                                " written and read back. SHA-256: " + results.second.deviceSha256
+                                            isWriting = false
+                                        }
+                                    } catch (t: Throwable) {
+                                        expandedSparseFile?.delete()
+                                        runOnUiThread {
+                                            status = if (cancelRequested.get()) {
+                                                "Cancelled. Completed data was flushed where possible, but the USB drive contains an incomplete image. Do not boot from it; restart the flash from the beginning."
+                                            } else {
+                                                "Flash failed: " + (t.message ?: t.javaClass.simpleName) +
+                                                    ". The drive may be incomplete; do not boot from it."
+                                            }
+                                            isWriting = false
+                                        }
+                                    }
+                                }
+                            }) { Text("Erase and write") }
+                        },
+                        dismissButton = {
+                            OutlinedButton(onClick = { confirmFlash = false }) { Text("Cancel") }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+
+    private fun querySize(uri: Uri): Long? {
+        val queried = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+        if (queried != null && queried > 0) return queried
+        return try {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length.takeIf { length -> length > 0 } }
+        } catch (_: Exception) { null }
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(permissionReceiver) } catch (_: IllegalArgumentException) { }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val ACTION_USB_PERMISSION = "com.mobilaunch.multitool.USB_PERMISSION"
+        private const val EXTRA_DEVICE_NAME = "usb_device_name"
+
+        private fun formatBytes(bytes: Long): String {
+            if (bytes < 1024) return bytes.toString() + " B"
+            val units = arrayOf("KB", "MB", "GB", "TB")
+            var value = bytes.toDouble()
+            var unit = -1
+            do {
+                value /= 1024.0
+                unit++
+            } while (value >= 1024 && unit < units.lastIndex)
+            return String.format(Locale.US, "%.1f %s", value, units[unit])
+        }
+    }
+}
