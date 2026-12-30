@@ -2,17 +2,31 @@
 
 Android-native bootable media and recovery toolkit.
 
-## Initial foundation
-- Android USB host discovery starter UI.
-- USB Mass Storage Bulk-Only Transport (BOT) foundation.
-- SCSI READ CAPACITY, WRITE(10)/WRITE(16), and SYNCHRONIZE CACHE.
+## Current capabilities
+- Android USB host discovery and permission flow.
+- USB Mass Storage Bulk-Only Transport (BOT) writer.
+- SCSI READ CAPACITY, WRITE(10)/WRITE(16), READ(10)/READ(16), and SYNCHRONIZE CACHE.
 - Bounded streaming writes with capacity and sector-alignment checks.
-- Compose app and GitHub Actions CI.
+- Read-back verification with source/device SHA-256 comparison.
+- Official Google ChromeOS recovery catalog search by model, manufacturer, board, and version.
+- Recovery ZIP download, extraction, catalog-size validation, and SHA-1 verification before the image is selected for flashing.
+- GitHub Actions unit-test and debug APK build.
 
 ## Build
 Requires JDK 17 and Android SDK 35.
-`gradle testDebugUnitTest`
-`gradle assembleDebug`
 
-## Safety
-Flashing overwrites the selected USB device. Confirm the target carefully. Android USB host support and device compatibility vary. Read-back verification and interrupted-write recovery are hardening priorities.
+```bash
+gradle testDebugUnitTest
+gradle assembleDebug
+```
+
+## ChromeOS recovery sources
+MultiTool loads Google's public recovery inventory from:
+https://dl.google.com/dl/edgedl/chromeos/recovery/recovery2.json
+
+The catalog is fetched at runtime; no recovery images are bundled in the app. Downloads are restricted to HTTPS on dl.google.com. MultiTool verifies the extracted image against the catalog's expected image size and SHA-1 before selecting it.
+
+## Safety and limitations
+Flashing permanently overwrites the selected USB device. Confirm the target carefully. Keep the phone powered and the USB drive connected throughout writing and verification. A failed or interrupted flash can leave the drive incomplete.
+
+Android USB host support and individual USB bridge compatibility vary. CI validates compilation and unit tests; physical OTG testing is still required. ChromeOS recovery images are device-specific. Use the exact model/board recovery image and follow Google's recovery instructions.
