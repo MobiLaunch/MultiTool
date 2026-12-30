@@ -16,7 +16,7 @@ object WindowsIsoMediaCommitPipeline {
 
     fun execute(
         prepared: WindowsUsbMediaPreparer.Result.Ready,
-        writeMedia: (WindowsIsoMediaPreparer.TargetResult.Ready, () -> Boolean, (String, Long, Long) -> Unit) -> Fat32WindowsMediaPipeline.Result,
+        writeMedia: (WindowsUsbMediaPreparer.Result.Ready, () -> Boolean, (String, Long, Long) -> Unit) -> Fat32WindowsMediaPipeline.Result,
         writePartitionTable: (PartitionTableImage.Image, () -> Boolean, (Long, Long) -> Unit) -> UsbMassStorageWriter.PartitionTableWriteResult,
         shouldCancel: () -> Boolean = { false },
         onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }

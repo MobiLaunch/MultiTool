@@ -211,7 +211,7 @@ class UsbMassStorageWriter(
             "Prepared Windows sector geometry no longer matches the connected USB device."
         }
         val partitionEnd = Math.addExact(prepared.fat32Layout.partitionStartLba, prepared.fat32Layout.partitionSectors)
-        require(prepared.layout.partitionStartLba >= 0L && partitionEnd <= capacity.blocks) {
+        require(prepared.fat32Layout.partitionStartLba >= 0L && partitionEnd <= capacity.blocks) {
             "Prepared Windows FAT32 partition exceeds the connected USB device."
         }
         return WindowsIsoMediaCommitPipeline.execute(

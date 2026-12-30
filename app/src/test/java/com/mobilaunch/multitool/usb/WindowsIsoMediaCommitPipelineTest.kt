@@ -6,7 +6,7 @@ import org.junit.Test
 import java.util.concurrent.CancellationException
 
 class WindowsIsoMediaCommitPipelineTest {
-    private fun prepared(): WindowsIsoMediaPreparer.TargetResult.Ready {
+    private fun prepared(): WindowsUsbMediaPreparer.Result.Ready {
         val files = listOf(
             WindowsFileCopyPlanner.SourceFile("BOOTMGR", 512L),
             WindowsFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 512L),
