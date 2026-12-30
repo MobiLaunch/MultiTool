@@ -9,7 +9,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## Current checkpoint
 
-- Latest verified CI: **Run #88 — PASS** (unit tests + debug APK build; Windows planner tracking update).\n- Latest implementation: [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340) — corrected GPT backup entry-array LBA expectation; CI pending.\n- Earlier serializer runs #89 and #90 failed on an incorrect test expectation for the 32-sector GPT entry array; implementation compiled successfully. A corrected assertion is now committed.
+- Latest verified CI: **Run #93 — PASS** (unit tests + debug APK build; corrected GPT serializer tracking update).\n- Latest implementation: partition-table sector writer and read-back validation; CI pending.\n- Serializer validation runs #89, #90 and #91 failed on the same incorrect backup GPT entry-array LBA test expectation; corrected in [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340), verified by run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282).
 - Latest verified feature commit: [00794b3](https://github.com/MobiLaunch/MultiTool/commit/00794b312df705a75006686c488198c0230e8094) — harden USB write interruption cleanup.\n- Latest implementation commit: [1166f17](https://github.com/MobiLaunch/MultiTool/commit/1166f17b146a16f1bb29317b4fecbd06741994e1) — Windows media layout planner; CI pending (no run has appeared yet).
 - Physical USB/OTG validation: **not yet performed**.
 - “Usable for all remaining OSes” means the app can create or write valid media for each listed target, verify the result, and explain any host/device compatibility limitation. A downloaded archive or exported helper bundle alone does not count as completed media creation.
@@ -48,7 +48,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
 - [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Actual partition writing, formatting, WIM-aware splitting and file copy remain.
 - [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
-- [~] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks.\n- [~] Serialize MBR and GPT structures (protective MBR, primary/backup GPT headers and entry arrays, mixed-endian GUIDs and CRC32); writing metadata to USB and read-back validation remain.
+- [x] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks.\n- [~] Serialize MBR and GPT structures and write sparse metadata sectors through USB BOT; commit backup GPT first, protective MBR last, flush, then read every metadata sector back for byte-for-byte verification. Physical OTG validation and end-to-end filesystem/boot-file workflow remain.
 - [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
 - [ ] Add a guided Windows workflow with architecture/version, target firmware mode, file-system choice, and explicit compatibility warnings.
 
@@ -130,6 +130,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 ## Commit log
 
+| [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340) | Correct GPT backup entry-array LBA expectation after repeated assertion failures | PASS — Android CI run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282) |
 | Commit | Change | CI / validation |
 |---|---|---|
 | [0f670d8](https://github.com/MobiLaunch/MultiTool/commit/0f670d8b06eeb22cc045fad8405e44ab36266d56) | Recheck full source fingerprint at final pre-write boundary; wire utility into flash path | PASS — Android CI run [#85](https://github.com/MobiLaunch/MultiTool/actions/runs/52829962026) |
@@ -138,4 +139,4 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | Add a bounded raw-sector write operation for the partition metadata, then read back and validate GPT/MBR before filesystem formatting | Not started |
+| Next implementation | Add bounded partition-metadata sector writes and read-back validation | Implemented; CI pending |

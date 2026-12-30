@@ -3,6 +3,7 @@ package com.mobilaunch.multitool.usb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import com.mobilaunch.multitool.image.PartitionTableImage
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -130,6 +131,37 @@ class UsbMassStorageWriterTest {
         }
         assertEquals(1, thrown.suppressed.size)
         assertEquals(closeFailure, thrown.suppressed[0])
+    }
+
+
+    @Test fun partitionMetadataWritesBackupFirstAndProtectiveMbrLast() {
+        val writes = listOf(
+            PartitionTableImage.SectorWrite(0, ByteArray(512)),
+            PartitionTableImage.SectorWrite(1, ByteArray(512)),
+            PartitionTableImage.SectorWrite(100, ByteArray(1024))
+        )
+        val ordered = UsbMassStorageWriter.orderedPartitionMetadataWrites(writes, 200, 512)
+        assertEquals(listOf(100L, 1L, 0L), ordered.map { it.lba })
+    }
+
+    @Test fun partitionMetadataRejectsOutOfCapacityAndOverlappingRanges() {
+        assertThrows(IllegalArgumentException::class.java) {
+            UsbMassStorageWriter.orderedPartitionMetadataWrites(
+                listOf(PartitionTableImage.SectorWrite(9, ByteArray(1024))), 10, 512)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            UsbMassStorageWriter.orderedPartitionMetadataWrites(listOf(
+                PartitionTableImage.SectorWrite(1, ByteArray(1024)),
+                PartitionTableImage.SectorWrite(2, ByteArray(512))
+            ), 10, 512)
+        }
+    }
+
+    @Test fun partitionMetadataRejectsPartialLogicalSectors() {
+        assertThrows(IllegalArgumentException::class.java) {
+            UsbMassStorageWriter.orderedPartitionMetadataWrites(
+                listOf(PartitionTableImage.SectorWrite(0, ByteArray(513))), 10, 512)
+        }
     }
 
     @Test fun emptyImageIsRejected() {

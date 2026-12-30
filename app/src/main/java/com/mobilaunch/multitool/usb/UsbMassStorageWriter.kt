@@ -97,6 +97,51 @@ class UsbMassStorageWriter(
         return WriteResult(sourceRead, capacity.bytes)
     }
 
+    data class PartitionTableWriteResult(val bytesWritten: Long, val bytesVerified: Long)
+
+    /**
+     * Writes only the sparse partition-table sectors, then reads every sector back.
+     * GPT backup metadata is written first and the protective MBR last so an interrupted
+     * operation is less likely to expose a half-written new table as valid.
+     */
+    fun writePartitionTable(
+        image: PartitionTableImage.Image,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): PartitionTableWriteResult {
+        check(!closed) { "Writer is closed." }
+        val ordered = orderedPartitionMetadataWrites(image.writes, capacity.blocks, capacity.blockSize)
+        val totalBytes = ordered.sumOf { it.bytes.size.toLong() }
+        var written = 0L
+        try {
+            for (sectorWrite in ordered) {
+                checkCancelled(shouldCancel)
+                val blocks = sectorWrite.bytes.size / capacity.blockSize
+                writeBlocks(sectorWrite.lba, blocks, sectorWrite.bytes, sectorWrite.bytes.size)
+                written += sectorWrite.bytes.size
+                onProgress(written, totalBytes)
+            }
+            checkCancelled(shouldCancel)
+            synchronizeCache()
+            var verified = 0L
+            for (sectorWrite in ordered) {
+                checkCancelled(shouldCancel)
+                val blocks = sectorWrite.bytes.size / capacity.blockSize
+                val actual = readBlocks(sectorWrite.lba, blocks, sectorWrite.bytes.size)
+                check(digestBytesMatch(sectorWrite.bytes, actual)) {
+                    "Partition-table read-back verification failed at LBA ${sectorWrite.lba}."
+                }
+                verified += actual.size
+                onProgress(verified, totalBytes)
+            }
+            return PartitionTableWriteResult(written, verified)
+        } catch (failure: Throwable) {
+            if (written > 0L) runCatching { synchronizeCache() }
+                .exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
     /** Reads the image back from USB and compares source/device SHA-256 digests. */
     fun verifyImage(input: InputStream, imageSize: Long, shouldCancel: () -> Boolean = { false }, onProgress: (Long, Long) -> Unit = { _, _ -> }): VerificationResult {
         check(!closed) { "Writer is closed." }
@@ -279,6 +324,28 @@ class UsbMassStorageWriter(
                 if (failure == null) failure = t else failure.addSuppressed(t)
             }
             failure?.let { throw it }
+        }
+
+        /** Validates sparse metadata ranges and orders writes so LBA 0 is committed last. */
+        internal fun orderedPartitionMetadataWrites(
+            writes: List<PartitionTableImage.SectorWrite>, capacityBlocks: Long, blockSize: Int
+        ): List<PartitionTableImage.SectorWrite> {
+            require(writes.isNotEmpty()) { "Partition metadata is empty." }
+            require(capacityBlocks > 0 && blockSize > 0) { "Invalid USB capacity." }
+            val sorted = writes.sortedBy { it.lba }
+            var previousEnd = 0L
+            for ((index, write) in sorted.withIndex()) {
+                require(write.lba >= 0L) { "Partition metadata contains a negative LBA." }
+                require(write.bytes.isNotEmpty() && write.bytes.size % blockSize == 0) {
+                    "Partition metadata must contain complete logical sectors."
+                }
+                val blocks = write.bytes.size / blockSize
+                val end = Math.addExact(write.lba, blocks.toLong())
+                require(end <= capacityBlocks) { "Partition metadata exceeds USB capacity." }
+                if (index > 0) require(write.lba >= previousEnd) { "Partition metadata ranges overlap." }
+                previousEnd = end
+            }
+            return sorted.asReversed()
         }
 
         private const val CHUNK_BYTES = 16 * 1024
