@@ -12,7 +12,7 @@ import java.util.zip.CRC32
  * Output is bounded and streamed; expanded images are never buffered in memory.
  */
 object SparseImageExpander {
-    private const val MAGIC = 0xed26ff3a
+    private const val MAGIC = 0xed26ff3aL
     private const val CHUNK_RAW = 0xcac1
     private const val CHUNK_FILL = 0xcac2
     private const val CHUNK_DONT_CARE = 0xcac3
@@ -41,7 +41,7 @@ object SparseImageExpander {
         require(maxOutputBytes > 0L) { "Expanded-image size limit must be positive." }
         val fixed = readExact(input, BASE_HEADER)
         val header = ByteBuffer.wrap(fixed).order(ByteOrder.LITTLE_ENDIAN)
-        require(header.int.toLong() == MAGIC) { "Not an Android sparse image." }
+        require((header.int.toLong() and 0xffffffffL) == MAGIC) { "Not an Android sparse image." }
         val major = header.short.toInt() and 0xffff
         val minor = header.short.toInt() and 0xffff
         val fileHeaderSize = header.short.toInt() and 0xffff
@@ -86,7 +86,7 @@ object SparseImageExpander {
             val chunkBytes = readExact(input, chunkHeaderSize)
             val ch = ByteBuffer.wrap(chunkBytes).order(ByteOrder.LITTLE_ENDIAN)
             val type = ch.short.toInt() and 0xffff
-            ch.short // reserved
+            ch.short
             val chunkBlocks = ch.int.toLong() and 0xffffffffL
             val totalSize = ch.int.toLong() and 0xffffffffL
             val dataBytes = totalSize - chunkHeaderSize.toLong()
