@@ -180,7 +180,10 @@ internal object UdfVolumeInspector {
         while (queue.isNotEmpty() && descriptorsSeen < MAX_FILE_DESCRIPTORS) {
             val (parent, entryOffset, depth) = queue.removeFirst()
             if (depth > MAX_DIRECTORY_DEPTH || !visited.add(entryOffset)) continue
-            val entry = readAt(channel, entryOffset, blockSize) ?: continue
+            val entry = resolveFileEntry(
+                channel, imageSize, entryOffset, blockSize, partitionStart,
+                partitionLength, partitionReference
+            ) ?: continue
             val tagId = u16(entry, 0)
             if ((tagId != 261 && tagId != 266) || !validTag(entry, tagId)) continue
             val icbFlags = u16(entry, 34)
@@ -245,7 +248,10 @@ internal object UdfVolumeInspector {
                             if ((characteristics and 0x02) != 0) {
                                 if (depth < MAX_DIRECTORY_DEPTH) queue.add(Triple(path, childOffset, depth + 1))
                             } else {
-                                val child = readAt(channel, childOffset, blockSize)
+                                val child = resolveFileEntry(
+                                    channel, imageSize, childOffset, blockSize, partitionStart,
+                                    partitionLength, partitionReference
+                                )
                                 if (child != null) {
                                     val childTag = u16(child, 0)
                                     if ((childTag == 261 || childTag == 266) && validTag(child, childTag)) {
@@ -261,6 +267,45 @@ internal object UdfVolumeInspector {
             }
         }
         return files
+    }
+
+    /**
+     * Resolves a bounded chain of ECMA-167 Indirect Entries (tag 259).
+     * The Indirect ICB long_ad begins at byte 36 and points to the next ICB.
+     * Only the already-resolved Type-1 partition is followed; other maps are
+     * rejected rather than guessed.
+     */
+    private fun resolveFileEntry(
+        channel: FileChannel, imageSize: Long, initialOffset: Long, blockSize: Int,
+        partitionStart: Long, partitionLength: Long, partitionReference: Int
+    ): ByteArray? {
+        if (initialOffset < 0L || initialOffset % blockSize != 0L) return null
+        val visited = mutableSetOf<Long>()
+        var offset = initialOffset
+        repeat(16) {
+            if (!visited.add(offset) || offset > imageSize - blockSize.toLong()) return null
+            val descriptor = readAt(channel, offset, blockSize) ?: return null
+            val tagId = u16(descriptor, 0)
+            val logicalBlock = offset / blockSize - partitionStart
+            if (logicalBlock < 0L || logicalBlock >= partitionLength) return null
+            if (u32(descriptor, 12) != logicalBlock) return null
+            when (tagId) {
+                261, 266 -> return if (validTag(descriptor, tagId)) descriptor else null
+                259 -> {
+                    if (!validTag(descriptor, 259) || (descriptor[27].toInt() and 255) != 3) return null
+                    val extent = u32(descriptor, 36) and 0x3fffffffL
+                    val targetBlock = u32(descriptor, 40)
+                    val targetPartition = u16(descriptor, 44)
+                    if (extent < blockSize.toLong() || targetPartition != partitionReference ||
+                        targetBlock >= partitionLength) return null
+                    val absoluteBlock = partitionStart + targetBlock
+                    if (absoluteBlock > Long.MAX_VALUE / blockSize) return null
+                    offset = absoluteBlock * blockSize
+                }
+                else -> return null
+            }
+        }
+        return null
     }
 
     private fun readAllocatedData(
