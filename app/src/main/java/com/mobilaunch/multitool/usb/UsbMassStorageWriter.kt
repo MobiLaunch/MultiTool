@@ -187,11 +187,11 @@ class UsbMassStorageWriter(
         command(byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, false)
     }
 
-    private fun command(cdb: ByteArray, dataLength: Int, input: Boolean): ByteArray {
+    private fun command(cdb: ByteArray, dataLength: Int, input: Boolean, requestSenseOnFailure: Boolean = true): ByteArray {
         val currentTag = nextTag()
         bulkOutExact(buildCbw(currentTag, dataLength, cdb, input))
         val data = if (input && dataLength > 0) bulkInExact(dataLength) else ByteArray(0)
-        readAndCheckCsw(currentTag)
+        readAndCheckCsw(currentTag, requestSenseOnFailure)
         return data
     }
 
@@ -208,7 +208,7 @@ class UsbMassStorageWriter(
         }.array()
     }
 
-    private fun readAndCheckCsw(expectedTag: Int) {
+    private fun readAndCheckCsw(expectedTag: Int, requestSenseOnFailure: Boolean = true) {
         val bb = ByteBuffer.wrap(bulkInExact(13)).order(ByteOrder.LITTLE_ENDIAN)
         val signature = bb.int
         val returnedTag = bb.int
@@ -216,8 +216,19 @@ class UsbMassStorageWriter(
         val status = bb.get().toInt() and 0xff
         check(signature == 0x53425355) { "Invalid BOT status signature." }
         check(returnedTag == expectedTag) { "BOT command tag mismatch." }
-        check(residue == 0) { "USB device reported an incomplete SCSI transfer (residue: " + residue + ")." }
-        check(status == 0) { "USB device reported SCSI command failure: " + status }
+        when (status) {
+            0 -> check(residue == 0) { "USB device reported an incomplete SCSI transfer (residue: $residue)." }
+            1 -> {
+                val sense = if (requestSenseOnFailure) {
+                    runCatching {
+                        command(byteArrayOf(0x03, 0, 0, 0, 18, 0), 18, true, requestSenseOnFailure = false)
+                    }.getOrNull()
+                } else null
+                error(formatScsiFailure(sense))
+            }
+            2 -> error("USB Mass Storage BOT phase error; the device transport may need to be reset.")
+            else -> error("USB device returned an invalid BOT command status: $status.")
+        }
     }
 
     private fun bulkOutExact(bytes: ByteArray) {
@@ -252,6 +263,35 @@ class UsbMassStorageWriter(
 
     companion object {
         private const val CHUNK_BYTES = 16 * 1024
+
+        internal data class SenseInfo(val key: Int, val asc: Int, val ascq: Int)
+
+        internal fun parseSenseData(data: ByteArray): SenseInfo? {
+            if (data.size < 4) return null
+            return when (data[0].toInt() and 0x7f) {
+                0x70, 0x71 -> if (data.size >= 14) SenseInfo(
+                    data[2].toInt() and 0x0f, data[12].toInt() and 0xff, data[13].toInt() and 0xff
+                ) else null
+                0x72, 0x73 -> SenseInfo(
+                    data[1].toInt() and 0x0f, data[2].toInt() and 0xff, data[3].toInt() and 0xff
+                )
+                else -> null
+            }
+        }
+
+        internal fun formatScsiFailure(senseData: ByteArray?): String {
+            val sense = senseData?.let(::parseSenseData)
+                ?: return "USB device reported SCSI command failure; REQUEST SENSE data was unavailable."
+            val name = when (sense.key) {
+                0x0 -> "No Sense"; 0x1 -> "Recovered Error"; 0x2 -> "Not Ready"
+                0x3 -> "Medium Error"; 0x4 -> "Hardware Error"; 0x5 -> "Illegal Request"
+                0x6 -> "Unit Attention"; 0x7 -> "Data Protect"; 0x8 -> "Blank Check"
+                0x9 -> "Vendor Specific"; 0xa -> "Copy Aborted"; 0xb -> "Aborted Command"
+                0xd -> "Volume Overflow"; 0xe -> "Miscompare"; else -> "Unknown Sense"
+            }
+            return "SCSI command failed: $name (sense key 0x%02x, ASC/ASCQ 0x%02x/0x%02x)."
+                .format(sense.key, sense.asc, sense.ascq)
+        }
 
         internal fun digestBytesMatch(source: ByteArray, device: ByteArray): Boolean = MessageDigest.isEqual(source, device)
 

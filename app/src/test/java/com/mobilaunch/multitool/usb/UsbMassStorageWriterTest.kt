@@ -76,6 +76,35 @@ class UsbMassStorageWriterTest {
         }
     }
 
+    @Test fun parsesFixedFormatSenseData() {
+        val sense = ByteArray(18).also {
+            it[0] = 0x70
+            it[2] = 0x03
+            it[12] = 0x11
+            it[13] = 0x00
+        }
+        val parsed = UsbMassStorageWriter.parseSenseData(sense)
+        assertEquals(0x03, parsed?.key)
+        assertEquals(0x11, parsed?.asc)
+        assertEquals(0x00, parsed?.ascq)
+        assertEquals("SCSI command failed: Medium Error (sense key 0x03, ASC/ASCQ 0x11/0x00).",
+            UsbMassStorageWriter.formatScsiFailure(sense))
+    }
+
+    @Test fun parsesDescriptorFormatSenseData() {
+        val parsed = UsbMassStorageWriter.parseSenseData(byteArrayOf(0x72, 0x02, 0x3a, 0x00))
+        assertEquals(0x02, parsed?.key)
+        assertEquals(0x3a, parsed?.asc)
+        assertEquals(0x00, parsed?.ascq)
+    }
+
+    @Test fun rejectsTruncatedOrUnknownSenseData() {
+        assertEquals(null, UsbMassStorageWriter.parseSenseData(byteArrayOf(0x70, 0x00, 0x03)))
+        assertEquals(null, UsbMassStorageWriter.parseSenseData(byteArrayOf(0x7f, 0x00, 0x00, 0x00)))
+        assertEquals("USB device reported SCSI command failure; REQUEST SENSE data was unavailable.",
+            UsbMassStorageWriter.formatScsiFailure(null))
+    }
+
     @Test fun emptyImageIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             UsbMassStorageWriter.alignedTransferSize(0, 512)
