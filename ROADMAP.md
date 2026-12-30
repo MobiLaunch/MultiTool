@@ -49,8 +49,9 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 - [~] Inspect Windows ISO9660/UDF layout, El Torito boot catalog, EFI/BIOS boot files, BOOT.WIM and INSTALL.WIM/ESD.
 - [~] Detect install.wim/esd files exceeding FAT32's 4 GiB per-file limit and report that splitting is needed.
-- [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Actual partition writing, formatting, WIM-aware splitting and file copy remain.
+- [~] Add a tested pure-Kotlin Windows media planner for GPT/UEFI FAT32 and MBR/legacy BIOS FAT32/NTFS, 1 MiB alignment, target bounds, MBR size limits, and WIM/ESD large-file decisions. Partition-table writing is implemented; FAT32 initialization, WIM-aware splitting and file copy remain.
 - [ ] Implement a supported NTFS path for large Windows payloads, including a clearly validated UEFI boot strategy rather than assuming every firmware boots NTFS.
+- [~] Generate FAT32 BPB/boot sectors, FSInfo and backup copies, calculate FAT32 geometry, and emit reserved FAT entries for the root cluster. Full FAT-table zeroing, root-directory initialization, USB formatting writes and read-back validation remain.
 - [x] Plan GPT/MBR partition layouts for UEFI and legacy BIOS targets with alignment and partition-bound checks.
 - [x] Serialize MBR and GPT structures and write sparse metadata sectors through USB BOT; commit backup GPT first, protective MBR last, flush, then read every metadata sector back for byte-for-byte verification. CI-tested; physical OTG validation remains.
 - [ ] Validate Windows 10/11 x64 media layouts and setup bootability in automated fixtures and virtual-machine tests where available.
@@ -134,6 +135,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 ## Commit log
 
+| [5927117](https://github.com/MobiLaunch/MultiTool/commit/59271172b3e4d1c810bfc6d85757396dbdc3ac18) | Generate FAT32 boot-sector, FSInfo and initial FAT metadata; tests and CI pending | Pending |
 | [09a0ce3](https://github.com/MobiLaunch/MultiTool/commit/09a0ce38be47acc1e327bf691441effa2552d7cb) | Match generated partition metadata to the USB logical sector size; complete partition metadata write/read-back path | PASS — Android CI run [#96](https://github.com/MobiLaunch/MultiTool/actions/runs/52833092454) |
 | [9cfa817](https://github.com/MobiLaunch/MultiTool/commit/9cfa817fe2b3dce6aeac682b4ec46e04d7f19340) | Correct GPT backup entry-array LBA expectation after repeated assertion failures | PASS — Android CI run [#92](https://github.com/MobiLaunch/MultiTool/actions/runs/52832359282) |
 | Commit | Change | CI / validation |
@@ -144,4 +146,4 @@ Every implementation commit must update the relevant checkboxes above in the **s
 | [40a6b6e](https://github.com/MobiLaunch/MultiTool/commit/40a6b6ed434451456eb523c124cc86da32228fe2) | USB target capacity inspection and pre-flash size gate | PASS — Android CI run [#81](https://github.com/MobiLaunch/MultiTool/actions/runs/52828284264) |
 | [b395584](https://github.com/MobiLaunch/MultiTool/commit/b3955843f38c607c5f3e406e31e3aec531af3ccf) | Added this completion checklist and per-commit tracking rule | Documentation-only; no app code changed |
 
-| Next implementation | Add FAT32 volume-layout and boot-sector generation, then bounded FAT initialization and file-copy support | In progress |
+| Next implementation | Implement bounded FAT32 initialization on USB, verify all metadata, then create root directory and file-copy support | In progress |

@@ -74,5 +74,7 @@ class Fat32FormatterTest {
             WindowsMediaPlanner.Firmware.LEGACY_BIOS, WindowsMediaPlanner.FileSystem.NTFS
         )) as WindowsMediaPlanner.Result.Ready
         assertThrows(IllegalArgumentException::class.java) { Fat32Formatter.build(ntfs.plan) }
+        val small = ntfs.plan.copy(partitions = listOf(ntfs.plan.partitions.single().copy(sectorCount = 20_000)))
+        assertThrows(IllegalArgumentException::class.java) { Fat32Formatter.build(small) }
     }
 }

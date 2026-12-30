@@ -40,6 +40,7 @@ object Fat32Formatter {
         val bps = plan.logicalSectorBytes
         require(bps in setOf(512, 1024, 2048, 4096)) { "Unsupported FAT32 logical sector size." }
         require(partition.sectorCount > RESERVED_SECTORS) { "Partition is too small for FAT32 metadata." }
+        require(partition.sectorCount <= 0xffff_ffffL) { "FAT32 BPB total-sector field cannot represent this partition size." }
 
         val bytes = Math.multiplyExact(partition.sectorCount, bps.toLong())
         val spc = chooseSectorsPerCluster(bytes, bps)
