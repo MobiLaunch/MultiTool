@@ -35,7 +35,7 @@ ExternalProject_Add(wimlib_external
     LOG_DOWNLOAD ON LOG_BUILD ON
 )
 add_library(wimlib SHARED IMPORTED GLOBAL)
-set_target_properties(wimlib PROPERTIES IMPORTED_LOCATION "${WIMLIB_OUTPUT_DIR}/libwim.so" INTERFACE_INCLUDE_DIRECTORIES "${WIMLIB_SOURCE_DIR}/include")
+set_target_properties(wimlib PROPERTIES IMPORTED_LOCATION "${WIMLIB_OUTPUT_DIR}/libwim.so")
 add_library(multitool_wim SHARED wim_jni.c)
 target_include_directories(multitool_wim PRIVATE "${WIMLIB_SOURCE_DIR}/include")
 target_link_libraries(multitool_wim PRIVATE wimlib)

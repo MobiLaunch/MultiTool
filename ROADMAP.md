@@ -139,7 +139,7 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
-| Pending | Add pinned wimlib 1.14.5 Android JNI split engine, isolated staging validation, native ABI build and LGPL notice | CI pending |
+| Pending | Remove the premature imported-target include path; rebuild the native dependency and APK | CI pending |\n| [f19cdec](https://github.com/MobiLaunch/MultiTool/commit/f19cdec38fe871c6db174feb13f443b954c9daa2) | Add pinned wimlib 1.14.5 Android JNI split engine, isolated staging validation, native ABI build and LGPL notice | FAIL — Android CI run [#174](https://github.com/MobiLaunch/MultiTool/actions/runs/52865808974); CMake imported include path corrected in follow-up |
 | [4ed8abf](https://github.com/MobiLaunch/MultiTool/commit/4ed8abf04f6d08c7bf16490d0bc5fad18be10aa0) | Expose staged SWM source descriptors at the preparer scope after integration test visibility failure | PASS — Android CI run [#173](https://github.com/MobiLaunch/MultiTool/actions/runs/52865026497) |
 | [a2256ea](https://github.com/MobiLaunch/MultiTool/commit/a2256ea66824983b0fc45346aa8bd5918ca36d7c) | Route staged SWM streams through the prepared Windows USB source opener; exact manifest/size matching tests | FAIL — Android CI run [#172](https://github.com/MobiLaunch/MultiTool/actions/runs/52864988968); corrected in [4ed8abf](https://github.com/MobiLaunch/MultiTool/commit/4ed8abf04f6d08c7bf16490d0bc5fad18be10aa0) |
 
