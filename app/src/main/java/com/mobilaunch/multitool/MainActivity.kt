@@ -9,6 +9,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,6 +49,8 @@ import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import com.mobilaunch.multitool.image.DiskImageInspector
 import com.mobilaunch.multitool.image.SparseImageExpander
 import com.mobilaunch.multitool.image.SourceImageFingerprint
+import com.mobilaunch.multitool.image.Iso9660FileCatalog
+import com.mobilaunch.multitool.image.WindowsUsbMediaPreparer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -509,10 +512,17 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = { confirmFlash = false },
                         title = { Text("Erase and flash USB drive?") },
                         text = {
-                            Text("This permanently overwrites the selected USB device with " + imageName +
-                                " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") + ").\n\n" +
-                                "Detected target capacity: " + (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") +
-                                ". Confirm that the target is the correct drive.")
+                            if (imageInspection?.format == "Windows ISO") {
+                                Text("This erases the selected USB drive and creates UEFI Windows installer media from " + imageName +
+                                    ". The FAT32 payload is verified before the GPT partition table is committed. " +
+                                    "Oversized install.wim files are blocked until valid .swm splitting is available. " +
+                                    "Detected target: " + (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") + ".")
+                            } else {
+                                Text("This permanently overwrites the selected USB device with " + imageName +
+                                    " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") + ").\n\n" +
+                                    "Detected target capacity: " + (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") +
+                                    ". Confirm that the target is the correct drive.")
+                            }
                         },
                         confirmButton = {
                             Button(onClick = {
@@ -586,11 +596,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                         val connection = usbManager.openDevice(device)
                                             ?: error("Android could not open the USB device.")
-                                        val results = UsbMassStorageWriter(connection, device).use { writer ->
+                                        val summary = UsbMassStorageWriter(connection, device).use { writer ->
                                             check(writer.capacity == expectedCapacity) {
                                                 "The USB target capacity or sector size changed after inspection. Nothing was written; inspect the drive again."
                                             }
-                                            check(size <= writer.capacity.bytes) {
+                                            check(preflight.format == "Windows ISO" || size <= writer.capacity.bytes) {
                                                 "The selected image no longer fits the inspected USB target."
                                             }
                                             // Recheck after all preflight/expansion work and immediately before opening the write stream.
@@ -600,37 +610,81 @@ class MainActivity : ComponentActivity() {
                                             check(SourceImageFingerprint.matches(expectedFingerprint, currentFingerprint)) {
                                                 "The selected image changed after inspection. Nothing was written; inspect the image again."
                                             }
-                                            val writeInput = expandedSparseFile?.let { FileInputStream(it) }
-                                                ?: contentResolver.openInputStream(uri)
-                                                ?: error("Could not reopen the selected image for writing.")
-                                            val writeSize = expandedSparseFile?.length() ?: size
-                                            val written = writeInput.use {
-                                                writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
-                                                    runOnUiThread {
-                                                        progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
-                                                        status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
+                                            if (preflight.format == "Windows ISO") {
+                                                val descriptor = contentResolver.openFileDescriptor(uri, "r")
+                                                    ?: error("Could not reopen the Windows ISO for random-access streaming.")
+                                                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { source ->
+                                                    val catalog = Iso9660FileCatalog.inspect(source.channel, size)
+                                                    val prepared = when (val plan = WindowsUsbMediaPreparer.prepare(
+                                                        catalog, writer.capacity.bytes, writer.capacity.blockSize
+                                                    )) {
+                                                        is WindowsUsbMediaPreparer.Result.Ready -> plan
+                                                        is WindowsUsbMediaPreparer.Result.RequiresWimSplit ->
+                                                            error("install.wim exceeds FAT32's per-file limit (${plan.paths.joinToString()}). Valid WIM-aware .swm splitting is not available yet; no USB writes were started.")
+                                                        is WindowsUsbMediaPreparer.Result.Rejected -> error(plan.reason)
+                                                    }
+                                                    val result = writer.writeWindowsIsoMedia(
+                                                        prepared, shouldCancel = { cancelRequested.get() }
+                                                    ) { stage, done, total ->
+                                                        runOnUiThread {
+                                                            progress = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                                                            val label = when {
+                                                                stage.startsWith("preflight:") -> "Checking ISO source"
+                                                                stage == "format" -> "Formatting FAT32"
+                                                                stage.startsWith("file:") -> "Copying " + stage.substringAfter("file:")
+                                                                stage == "directories-and-FAT" -> "Writing directories and FAT"
+                                                                stage == "partition-table" -> "Committing GPT"
+                                                                else -> stage
+                                                            }
+                                                            status = label + " · " + formatBytes(done) + " of " + formatBytes(total)
+                                                        }
+                                                    }
+                                                    check(result.media.files.size == prepared.windowsFiles.manifest.files.size &&
+                                                        result.media.files.all { it.sourceSha256 == it.deviceSha256 }) {
+                                                        "One or more Windows files failed SHA-256 read-back verification."
+                                                    }
+                                                    check(result.media.format.bytesInitialized == result.media.format.bytesVerified &&
+                                                        result.media.directoryCommit.bytesWritten == result.media.directoryCommit.bytesVerified &&
+                                                        result.partitionTable.bytesWritten == result.partitionTable.bytesVerified) {
+                                                        "Windows media metadata or directory read-back verification failed."
+                                                    }
+                                                    "Windows UEFI installer prepared and verified · " +
+                                                        result.media.files.size + " files · " +
+                                                        formatBytes(result.media.sourceBytesWritten) + " copied · GPT metadata verified."
+                                                }
+                                            } else {
+                                                val writeInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                    ?: contentResolver.openInputStream(uri)
+                                                    ?: error("Could not reopen the selected image for writing.")
+                                                val writeSize = expandedSparseFile?.length() ?: size
+                                                val written = writeInput.use {
+                                                    writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
+                                                        runOnUiThread {
+                                                            progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
+                                                            status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
+                                                        }
                                                     }
                                                 }
-                                            }
-                                            val verifyInput = expandedSparseFile?.let { FileInputStream(it) }
-                                                ?: contentResolver.openInputStream(uri)
-                                                ?: error("Could not reopen the selected image for verification.")
-                                            val verified = verifyInput.use {
-                                                writer.verifyImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
-                                                    runOnUiThread {
-                                                        progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
-                                                        status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
+                                                val verifyInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                    ?: contentResolver.openInputStream(uri)
+                                                    ?: error("Could not reopen the selected image for verification.")
+                                                val verified = verifyInput.use {
+                                                    writer.verifyImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
+                                                        runOnUiThread {
+                                                            progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
+                                                            status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
+                                                        }
                                                     }
                                                 }
+                                                check(verified.matches) { "SHA-256 read-back hashes do not match." }
+                                                "Verified · " + formatBytes(written.bytesWritten) +
+                                                    " written and read back. SHA-256: " + verified.deviceSha256
                                             }
-                                            Pair(written, verified)
                                         }
-                                        check(results.second.matches) { "SHA-256 read-back hashes do not match." }
                                         expandedSparseFile?.delete()
                                         runOnUiThread {
                                             progress = 1f
-                                            status = "Verified · " + formatBytes(results.first.bytesWritten) +
-                                                " written and read back. SHA-256: " + results.second.deviceSha256
+                                            status = summary
                                             isWriting = false
                                         }
                                     } catch (t: Throwable) {
@@ -648,7 +702,7 @@ class MainActivity : ComponentActivity() {
                                         if (activeOperationCancel === cancelRequested) activeOperationCancel = null
                                     }
                                 }
-                            }) { Text("Erase and write") }
+                            }) { Text(if (imageInspection?.format == "Windows ISO") "Create UEFI installer" else "Erase and write") }
                         },
                         dismissButton = {
                             OutlinedButton(onClick = { confirmFlash = false }) { Text("Cancel") }
