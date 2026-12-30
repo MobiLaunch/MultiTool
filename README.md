@@ -56,3 +56,8 @@ This still does not create a ChromeOS disk image. Upstream's installer performs 
 ### Exporting prepared Brunch files
 
 After MultiTool verifies and prepares the Brunch framework, use **Export Brunch bundle (ZIP)** to save the four installer files and a SHA-256 manifest through Android’s system save-file picker. The export is a portable framework bundle; it is not a completed ChromeOS disk image.
+
+
+### Brunch Linux image build kit
+
+When a ChromeOS recovery `.bin` is selected and the framework is prepared, MultiTool can export a self-contained Linux build-kit ZIP. It contains the four Brunch framework files, the selected recovery image, SHA-256 checksums, and a helper that invokes the official `chromeos-install.sh` to create a 16 GiB image file on an x86_64 Linux host. The helper refuses `/dev` targets and existing output files; it creates an image file only. Extract the ZIP and run `sudo bash build-brunch-image.sh [output.img]` on a compatible Linux host with `cgpt`, `pv`, `sha256sum`, root access and at least 20 GiB free. The recovery SHA-256 records integrity, not independent proof of Google origin. See the [upstream Linux guide](https://github.com/sebanc/brunch/blob/main/Readme/install-with-linux.md).

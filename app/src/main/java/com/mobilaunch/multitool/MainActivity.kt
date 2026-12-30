@@ -119,17 +119,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val exportBrunchBundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-                if (uri != null) {
+            val exportBrunchBundle = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destinationUri ->
+                if (destinationUri != null) {
                     val directory = preparedBrunchDirectory
+                    val recoveryUri = imageUri
                     if (directory == null) brunchStatus = "Prepare the Brunch framework before exporting it."
-                    else { exportingBrunch = true; brunchStatus = "Creating verified Brunch ZIP bundle…"
+                    else if (recoveryUri == null || imageSize == null || imageSize!! <= 0) brunchStatus = "Select a ChromeOS recovery .bin image before exporting the Linux build kit."
+                    else {
+                        exportingBrunch = true
+                        brunchStatus = "Packaging Brunch framework, recovery image and Linux builder…"
+                        val recoveryLabel = imageName
                         scope.launch(Dispatchers.IO) {
                             try {
-                                val output = contentResolver.openOutputStream(uri, "w") ?: error("Android could not open the selected export destination.")
-                                val result = output.use { BrunchBundleExporter.writeZip(directory, it) }
-                                runOnUiThread { brunchStatus = "Export complete · " + result.fileCount + " files · " + formatBytes(result.totalBytes) + " · SHA-256 manifest included."; exportingBrunch = false }
-                            } catch (t: Throwable) { runOnUiThread { brunchStatus = "Brunch export failed: " + (t.message ?: t.javaClass.simpleName); exportingBrunch = false } }
+                                val source = contentResolver.openInputStream(recoveryUri) ?: error("Could not open the selected recovery image.")
+                                val output = contentResolver.openOutputStream(destinationUri, "w") ?: error("Android could not open the selected export destination.")
+                                val result = source.use { input -> output.use { out -> BrunchBundleExporter.writeLinuxBuildKit(directory, input, out, recoveryLabel) } }
+                                runOnUiThread { brunchStatus = "Linux build kit exported · " + result.fileCount + " files · " + formatBytes(result.totalBytes) + " recovery image · SHA-256 manifest included."; exportingBrunch = false }
+                            } catch (t: Throwable) { runOnUiThread { brunchStatus = "Build kit export failed: " + (t.message ?: t.javaClass.simpleName); exportingBrunch = false } }
                         }
                     }
                 }
@@ -292,10 +298,11 @@ class MainActivity : ComponentActivity() {
                                     preparedBrunchDirectory?.let { directory ->
                                         Text("Prepared folder: " + directory.name, style = MaterialTheme.typography.bodySmall)
                                         Text("Contains chromeos-install.sh, efi_legacy.img, efi_secure.img and rootc.img.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Button(modifier = Modifier.fillMaxWidth(), enabled = !exportingBrunch && !preparingBrunch, onClick = {
+                                        Text("Choose an official ChromeOS recovery .bin above before exporting. The build kit includes a Linux helper that creates a disk image file; it never selects or overwrites a physical disk.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Button(modifier = Modifier.fillMaxWidth(), enabled = !exportingBrunch && !preparingBrunch && imageUri != null && (imageSize ?: 0L) > 0L, onClick = {
                                             val tag = brunchRelease?.tag?.replace(Regex("[^A-Za-z0-9._-]"), "_") ?: "framework"
-                                            exportBrunchBundle.launch("Brunch-" + tag + ".zip")
-                                        }) { Text(if (exportingBrunch) "Exporting bundle…" else "Export Brunch bundle (ZIP)") }
+                                            exportBrunchBundle.launch("MultiTool-Brunch-" + tag + "-Build-Kit.zip")
+                                        }) { Text(if (exportingBrunch) "Exporting build kit…" else "Export Linux image build kit (ZIP)") }
                                     }
                                 }
                                 Text(brunchStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
