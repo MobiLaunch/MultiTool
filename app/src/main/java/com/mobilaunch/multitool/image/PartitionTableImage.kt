@@ -11,7 +11,7 @@ import java.util.zip.CRC32
  */
 object PartitionTableImage {
     data class SectorWrite(val lba: Long, val bytes: ByteArray)
-    data class Image(val writes: List<SectorWrite>, val primaryHeaderLba: Long?, val backupHeaderLba: Long?)
+    data class Image(val writes: List<SectorWrite>, val primaryHeaderLba: Long?, val backupHeaderLba: Long?, val logicalSectorBytes: Int)
 
     private const val GPT_ENTRY_BYTES = 128
     private const val GPT_ENTRY_COUNT = 128
@@ -48,7 +48,7 @@ object PartitionTableImage {
         putLeInt(sector, offset + 8, p.startLba.toInt())
         putLeInt(sector, offset + 12, p.sectorCount.toInt())
         sector[510] = 0x55; sector[511] = 0xAA.toByte()
-        return Image(listOf(SectorWrite(0, sector)), null, null)
+        return Image(listOf(SectorWrite(0, sector)), null, null, plan.logicalSectorBytes)
     }
 
     private fun buildGpt(plan: WindowsMediaPlanner.Plan, diskGuid: UUID, partitionGuid: UUID): Image {
@@ -91,7 +91,7 @@ object PartitionTableImage {
             SectorWrite(2, entries),
             SectorWrite(backupEntries, entries.copyOf()),
             SectorWrite(backupHeader, backupHeaderBytes)
-        ), 1, backupHeader)
+        ), 1, backupHeader, sectorSize)
     }
 
     private fun gptHeader(sectorSize: Int, current: Long, backup: Long, firstUsable: Long,

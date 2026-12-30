@@ -112,6 +112,9 @@ class UsbMassStorageWriter(
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): PartitionTableWriteResult {
         check(!closed) { "Writer is closed." }
+        require(image.logicalSectorBytes == capacity.blockSize) {
+            "Partition-table sector size (${image.logicalSectorBytes}) does not match USB logical sector size (${capacity.blockSize})."
+        }
         val ordered = orderedPartitionMetadataWrites(image.writes, capacity.blocks, capacity.blockSize)
         val totalBytes = ordered.sumOf { it.bytes.size.toLong() }
         var written = 0L
