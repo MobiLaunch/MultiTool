@@ -139,6 +139,8 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| [f17a9fd](https://github.com/MobiLaunch/MultiTool/commit/f17a9fd41ae1617f76f915a4422dc230782243f0) | Remove duplicate planner import; directory writer test revealed inconsistent partition geometry | FAIL — Android CI run [#118](https://github.com/MobiLaunch/MultiTool/actions/runs/52842158805); fixture corrected in follow-up, CI pending |
+| [78400c9](https://github.com/MobiLaunch/MultiTool/commit/78400c95f66a79b4ff7e55aa8d6f30cc386f6f87) | Add bounded directory-data and FAT-sector helper writers alongside combined commit path | PASS — Android CI run [#116](https://github.com/MobiLaunch/MultiTool/actions/runs/52841700643) |
 | [78400c9](https://github.com/MobiLaunch/MultiTool/commit/78400c95f66a79b4ff7e55aa8d6f30cc386f6f87) | Add bounded directory-data and mirrored FAT write helpers; duplicate import with combined committer caused compilation failure | FAIL — Android CI run [#117](https://github.com/MobiLaunch/MultiTool/actions/runs/52841803703); duplicate removed in follow-up, CI pending |
 | [1dc2234](https://github.com/MobiLaunch/MultiTool/commit/1dc2234f381f2f9556146f5990407d825d32cade) | Add ordered Windows FAT32 write pipeline; oversized WIM safety gate and integration tests follow | CI pending |
 | [99ed8f8](https://github.com/MobiLaunch/MultiTool/commit/99ed8f8c1840a785dfa34c63a1564e373fbc3b35) | Add bounded directory-data commit and mirrored FAT write/read-back verification | PASS — Android CI run [#116](https://github.com/MobiLaunch/MultiTool/actions/runs/52841700643) |

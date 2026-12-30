@@ -4,7 +4,7 @@ import org.junit.Test
 import java.util.concurrent.CancellationException
 class Fat32DirectoryDataWriterTest {
  private fun fixture():Pair<Fat32Formatter.Layout,Fat32DirectoryTreePlanner.Plan>{
-  val l=Fat32Formatter.Layout(2048L,270000L,512,8,520L,3120L,65525L,7L)
+  val l=Fat32Formatter.Layout(2048L,600000L,512,8,520L,3120L,65525L,7L)
   val f=listOf(WindowsFileCopyPlanner.PlannedFile("folder/file.txt","folder/file.txt",1L,false,null))
   return l to Fat32DirectoryTreePlanner.plan(l,Fat32FileAllocation.allocate(l,f))
  }
