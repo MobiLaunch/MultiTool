@@ -127,12 +127,15 @@ class SparseImageExpanderTest {
         val payload = ByteArray(256 * 1024) { (it and 0xff).toByte() }
         val sparse = image(payload.size / 4, listOf(raw(payload)))
         val output = ByteArrayOutputStream()
-        var checks = 0
         try {
-            SparseImageExpander.expand(ByteArrayInputStream(sparse), output, shouldCancel = { ++checks > 5 })
+            SparseImageExpander.expand(
+                ByteArrayInputStream(sparse),
+                output,
+                shouldCancel = { output.size() >= 64 * 1024 }
+            )
             fail("Expected cancellation during RAW streaming.")
         } catch (expected: java.util.concurrent.CancellationException) {
-            assertEquals(128 * 1024, output.size())
+            assertEquals(64 * 1024, output.size())
         }
     }
 
