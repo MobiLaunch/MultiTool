@@ -43,6 +43,44 @@ class WindowsIsoMediaPreparerTest {
             (result as WindowsIsoMediaPreparer.Result.RequiresWimSplit).paths)
     }
 
+    @Test fun preparesMediaFromValidatedSplitWimParts() {
+        val source = files(WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L)
+        val result = WindowsIsoMediaPreparer.prepareWithWimSplit(
+            source,
+            listOf(
+                WindowsWimSplitManifest.Part("SOURCES/INSTALL.SWM", 900L),
+                WindowsWimSplitManifest.Part("SOURCES/INSTALL2.SWM", 700L)
+            ),
+            layout(),
+            safetyReserveBytes = 0L
+        )
+        assertTrue("Unexpected preparation result: $result", result is WindowsIsoMediaPreparer.Result.Ready)
+        val ready = result as WindowsIsoMediaPreparer.Result.Ready
+        assertFalse(ready.manifest.files.any { it.destinationPath.equals("SOURCES/INSTALL.WIM", true) })
+        assertEquals(
+            listOf("SOURCES/INSTALL.SWM", "SOURCES/INSTALL2.SWM"),
+            ready.manifest.files.filter { it.destinationPath.endsWith(".SWM", true) }
+                .map { it.destinationPath }.sorted()
+        )
+        assertEquals(4_672L, ready.manifest.totalSourceBytes)
+        assertEquals(ready.manifest.files.size, ready.allocation.files.size)
+    }
+
+    @Test fun splitPayloadCapacityIsCheckedAfterReplacement() {
+        val source = files(WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L)
+        val result = WindowsIsoMediaPreparer.prepareWithWimSplit(
+            source,
+            listOf(
+                WindowsWimSplitManifest.Part("SOURCES/INSTALL.SWM", 300_000_000L),
+                WindowsWimSplitManifest.Part("SOURCES/INSTALL2.SWM", 300_000_000L)
+            ),
+            layout(),
+            safetyReserveBytes = 0L
+        )
+        assertTrue("Unexpected preparation result: $result", result is WindowsIsoMediaPreparer.Result.Rejected)
+        assertTrue((result as WindowsIsoMediaPreparer.Result.Rejected).reason.contains("Insufficient destination space"))
+    }
+
     @Test fun rejectsMissingWindowsBootFiles() {
         val result = WindowsIsoMediaPreparer.prepare(
             listOf(WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.WIM", 100L)),

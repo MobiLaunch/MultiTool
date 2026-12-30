@@ -18,6 +18,24 @@ object WindowsIsoMediaPreparer {
         data class Rejected(val reason: String) : Result()
     }
 
+    /**
+     * Plans Windows media after a format-aware WIM splitter has produced real .swm files.
+     * The original install.wim is removed from the destination manifest before FAT32
+     * capacity, allocation, and directory planning are calculated.
+     */
+    fun prepareWithWimSplit(
+        sourceFiles: List<WindowsFileCopyPlanner.SourceFile>,
+        splitParts: List<WindowsWimSplitManifest.Part>,
+        layout: Fat32Formatter.Layout,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+    ): Result {
+        val replacement = when (val result = WindowsWimSplitManifest.replaceInstallWim(sourceFiles, splitParts)) {
+            is WindowsWimSplitManifest.Result.Ready -> result
+            is WindowsWimSplitManifest.Result.Rejected -> return Result.Rejected(result.reason)
+        }
+        return prepare(replacement.sourceFiles, layout, safetyReserveBytes)
+    }
+
     fun prepare(
         catalog: Iso9660FileCatalog,
         layout: Fat32Formatter.Layout,

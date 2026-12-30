@@ -200,3 +200,10 @@ Every implementation commit must update the relevant checkboxes above in the **s
 |---|---|---|
 | CI #164 | Fix Kotlin path-separator escaping in Windows ISO path normalization | PASS — unit tests + debug APK |
 | Pending | Add strict Windows Setup SWM output-manifest validation and replacement tests | CI pending |
+
+
+## Windows WIM split manifest integration
+
+- [x] Added a Windows media preparation entry point that accepts completed, format-aware `.swm` output manifests, validates the canonical Windows Setup naming sequence, removes the oversized `sources/install.wim` from the destination manifest, and then runs the existing FAT32 capacity, allocation, and directory planning against the split files.
+- [x] Added tests proving the generated `.swm` entries replace `install.wim` in the final media plan and that destination capacity is evaluated using the split payload sizes.
+- [ ] Native WIM splitting is still not implemented. This integration accepts output from a future real WIM-aware engine; it does not create `.swm` data itself.
