@@ -7,7 +7,7 @@ Android-native bootable media and recovery toolkit.
 - USB Mass Storage Bulk-Only Transport (BOT) writer.
 - SCSI READ CAPACITY, WRITE(10)/WRITE(16), READ(10)/READ(16), and SYNCHRONIZE CACHE.
 - Bounded streaming writes with capacity and sector-alignment checks.
-- Read-only image inspection validates the primary GPT header and partition-array CRC32, checks entry dimensions and partition LBA bounds, and identifies EFI System and common ChromeOS partition GUIDs. Legacy MBR signatures are detected, but MBR entries are not yet decoded.
+- Read-only image inspection validates the primary GPT header and partition-array CRC32, checks entry dimensions and partition LBA bounds, and identifies EFI System and common ChromeOS partition GUIDs. Legacy MBR primary partition entries are decoded with bounds checks and common filesystem-type labels.
 - Read-back verification with source/device SHA-256 comparison.
 - Official Google ChromeOS and ChromeOS Flex recovery catalog search by model, manufacturer, board, and version.
 - Recovery ZIP download, extraction, catalog-size validation, and SHA-1 verification before the image is selected for flashing.

@@ -26,14 +26,33 @@ class DiskImageInspectorTest {
         assertTrue(report.summary.contains("CRC32"))
     }
 
-    @Test fun detectsLegacyMbr() {
-        val image = ByteArray(4096)
+    @Test fun decodesLegacyMbrPartitionEntries() {
+        val image = ByteArray(100 * 512)
         image[510] = 0x55
         image[511] = 0xaa.toByte()
+        image[450] = 0x07
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(454, 10)
+            putInt(458, 40)
+        }
         val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
         assertTrue(report.valid)
         assertEquals("MBR", report.format)
-        assertTrue(report.warnings.isNotEmpty())
+        assertEquals(1, report.partitions.size)
+        assertEquals("NTFS / exFAT", report.partitions[0].type)
+        assertEquals(10L, report.partitions[0].firstLba)
+        assertEquals(49L, report.partitions[0].lastLba)
+    }
+
+    @Test fun rejectsMbrPartitionOutsideImageBounds() {
+        val image = ByteArray(100 * 512)
+        image[510] = 0x55
+        image[511] = 0xaa.toByte()
+        image[450] = 0x83.toByte()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(454, 99).putInt(458, 10)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("bounds"))
     }
 
     private fun makeGpt(): ByteArray {

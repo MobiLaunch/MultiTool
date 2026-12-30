@@ -21,8 +21,9 @@ object DiskImageInspector {
         if (!hasMbr) return Report("Unknown", false, "No valid MBR signature was found.", emptyList(), listOf("Unsupported, truncated, or sparse image."))
         val protective = (0 until 4).any { (bytes[446 + it * 16 + 4].toInt() and 255) == 0xee }
         if (bytes.size < SECTOR * 2 || String(bytes, SECTOR, 8, Charsets.US_ASCII) != "EFI PART") {
-            return Report("MBR", true, "Valid MBR signature found; no primary GPT header detected.", emptyList(),
-                if (protective) listOf("Protective MBR found but GPT header is missing.") else listOf("Legacy MBR entries are detected but not yet decoded."))
+            if (protective) return Report("MBR", false, "Protective MBR found, but the primary GPT header is missing.", emptyList(),
+                listOf("This image appears to be GPT but its primary header could not be read."))
+            return inspectMbr(bytes, imageSize)
         }
         val h = ByteBuffer.wrap(bytes, SECTOR, SECTOR).slice().order(ByteOrder.LITTLE_ENDIAN)
         val headerSize = h.getInt(12)
@@ -65,6 +66,43 @@ object DiskImageInspector {
         if (partitions.isEmpty()) warnings += "No allocated GPT partitions were found."
         val recognized = partitions.count { it.type != "Unknown" }
         return Report("GPT", true, "Valid primary GPT · " + partitions.size + " partition(s) · " + recognized + " recognized EFI/ChromeOS partition(s).", partitions, warnings)
+    }
+
+    private fun inspectMbr(bytes: ByteArray, imageSize: Long): Report {
+        val diskSectors = imageSize / SECTOR
+        val partitions = mutableListOf<Partition>()
+        val warnings = mutableListOf<String>()
+        for (index in 0 until 4) {
+            val offset = 446 + index * 16
+            val bootFlag = bytes[offset].toInt() and 255
+            val typeCode = bytes[offset + 4].toInt() and 255
+            if (typeCode == 0) continue
+            if (bootFlag != 0 && bootFlag != 0x80) warnings += "MBR partition ${index + 1} has an invalid boot flag."
+            val entry = ByteBuffer.wrap(bytes, offset, 16).slice().order(ByteOrder.LITTLE_ENDIAN)
+            val first = entry.getInt(8).toLong() and 0xffffffffL
+            val sectorCount = entry.getInt(12).toLong() and 0xffffffffL
+            if (sectorCount == 0L || first >= diskSectors || sectorCount > diskSectors - first) {
+                return Report("MBR", false, "MBR validation failed: partition ${index + 1} exceeds the image bounds.", partitions,
+                    warnings + "Partition ${index + 1} has invalid start/length values.")
+            }
+            val last = first + sectorCount - 1
+            partitions += Partition(index + 1, "MBR:" + String.format(Locale.ROOT, "%02x", typeCode), "", first, last, describeMbrType(typeCode))
+        }
+        if (partitions.isEmpty()) warnings += "No allocated primary MBR partitions were found."
+        val recognized = partitions.count { it.type != "Unknown MBR partition" }
+        return Report("MBR", true, "Valid MBR · ${partitions.size} primary partition(s) · ${recognized} recognized partition type(s).", partitions, warnings)
+    }
+
+    private fun describeMbrType(code: Int): String = when (code) {
+        0x01 -> "FAT12"
+        0x04, 0x06, 0x0e -> "FAT16"
+        0x07 -> "NTFS / exFAT"
+        0x0b, 0x0c -> "FAT32"
+        0x27 -> "Windows Recovery"
+        0x82 -> "Linux swap"
+        0x83 -> "Linux filesystem"
+        0xef -> "EFI System"
+        else -> "Unknown MBR partition"
     }
 
     private fun invalid(message: String) = Report("GPT", false, "GPT validation failed: " + message, emptyList(), listOf(message))
