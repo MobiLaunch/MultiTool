@@ -174,7 +174,15 @@ class WindowsIsoInspectorTest {
         fileEntry(272, 2, 4, rootData.size.toLong(), rootData, useContinuation = true)
         val sourceData = fid("INSTALL.WIM", 4, false)
         fileEntry(273, 3, 4, sourceData.size.toLong(), sourceData)
-        fileEntry(274, 4, 5, 5L * 1024L * 1024L * 1024L, byteArrayOf())
+        fileEntry(277, 7, 5, 5L * 1024L * 1024L * 1024L, byteArrayOf())
+        val indirect = tag(259, 4)
+        indirect[27] = 3
+        ByteBuffer.wrap(indirect).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(36, 2048).putInt(40, 7).putShort(44, 0)
+        ByteBuffer.wrap(indirect).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(8, crc16(indirect, 16, 2032).toShort())
+        indirect[4] = (0 until 16).filter { it != 4 }.sumOf { indirect[it].toInt() and 255 }.toByte()
+        System.arraycopy(indirect, 0, image, 274 * 2048, 2048)
             Files.write(file, image)
             FileChannel.open(file, StandardOpenOption.READ).use { channel ->
                 val result = UdfVolumeInspector.inspect(channel, image.size.toLong())
