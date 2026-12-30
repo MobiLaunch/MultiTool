@@ -34,6 +34,34 @@ class WindowsFileCopyPlannerTest {
         assertEquals(WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES, file.wimPartBytes)
     }
 
+
+    @Test fun onlyTheWindowsSetupInstallWimPathMayBeSplit() {
+        val result = WindowsFileCopyPlanner.plan(
+            listOf(WindowsFileCopyPlanner.SourceFile(
+                "tools/install.wim",
+                WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L
+            )),
+            availableBytes = 10_000_000_000L,
+            safetyReserveBytes = 0L
+        )
+        assertTrue(result is WindowsFileCopyPlanner.Result.Rejected)
+    }
+
+    @Test fun acceptsCaseInsensitiveCanonicalWindowsInstallWimPathForSplitPlanning() {
+        val result = WindowsFileCopyPlanner.plan(
+            listOf(WindowsFileCopyPlanner.SourceFile(
+                "Sources/Install.Wim",
+                WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L
+            )),
+            availableBytes = 10_000_000_000L,
+            safetyReserveBytes = 0L
+        )
+        assertTrue(result is WindowsFileCopyPlanner.Result.Ready)
+        val file = (result as WindowsFileCopyPlanner.Result.Ready).plan.files.single()
+        assertTrue(file.requiresWimSplit)
+        assertEquals("Sources/Install.Wim", file.destinationPath)
+    }
+
     @Test fun rejectsOversizedEsdInsteadOfArbitraryByteSplitting() {
         val result = WindowsFileCopyPlanner.plan(
             listOf(WindowsFileCopyPlanner.SourceFile("sources/install.esd",

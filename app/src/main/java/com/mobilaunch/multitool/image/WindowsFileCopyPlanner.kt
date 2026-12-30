@@ -61,7 +61,7 @@ object WindowsFileCopyPlanner {
             if (!seen.add(key)) return Result.Rejected("Duplicate destination path (case-insensitive): $path")
 
             val lower = path.lowercase(Locale.ROOT)
-            val isInstallWim = lower.substringAfterLast('/') == "install.wim"
+            val isInstallWim = lower == "sources/install.wim"
             val isInstallEsd = lower.substringAfterLast('/') == "install.esd"
             val split = source.sizeBytes > FAT32_MAX_FILE_BYTES && isInstallWim
             if (source.sizeBytes > FAT32_MAX_FILE_BYTES && !split) {

@@ -46,12 +46,12 @@ object WindowsIsoMediaPreparer {
             }
 
             val oversizedWim = sourceFiles.filter {
-                it.path.substringAfterLast('/').equals("install.wim", true) &&
+                it.path.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true) &&
                     it.sizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
             }.map { it.path }
             if (oversizedWim.isNotEmpty()) return Result.RequiresWimSplit(oversizedWim)
             val oversizedEsd = sourceFiles.firstOrNull {
-                it.path.substringAfterLast('/').equals("install.esd", true) &&
+                it.path.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.ESD", true) &&
                     it.sizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
             }
             require(oversizedEsd == null) {
