@@ -44,7 +44,10 @@ object WindowsUsbMediaPreparer {
         } catch (failure: IllegalArgumentException) {
             return Result.Rejected(failure.message ?: "ISO file catalog cannot be copied safely.")
         }
-        return when (val result = prepare(sources, targetBytes, logicalSectorBytes, safetyReserveBytes)) {
+        return when (val result = prepare(
+            sources, targetBytes, logicalSectorBytes, safetyReserveBytes,
+            udfFileSizes = catalog.udfFileSizes()
+        )) {
             is Result.Ready -> result.copy(sourceCatalog = catalog)
             else -> result
         }
@@ -55,14 +58,34 @@ object WindowsUsbMediaPreparer {
         targetBytes: Long,
         logicalSectorBytes: Int,
         safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES,
-        firmware: WindowsMediaPlanner.Firmware = WindowsMediaPlanner.Firmware.UEFI
+        firmware: WindowsMediaPlanner.Firmware = WindowsMediaPlanner.Firmware.UEFI,
+        udfFileSizes: Map<String, Long> = emptyMap()
     ): Result {
         if (firmware != WindowsMediaPlanner.Firmware.UEFI) {
             return Result.Rejected("Legacy BIOS boot-sector installation is not implemented yet; use UEFI media for now.")
         }
         return try {
-            val installWim = sourceFiles.firstOrNull { it.path.equals("SOURCES/INSTALL.WIM", true) }?.sizeBytes
-            val installEsd = sourceFiles.firstOrNull { it.path.equals("SOURCES/INSTALL.ESD", true) }?.sizeBytes
+            val installWimFile = sourceFiles.firstOrNull { it.path.equals("SOURCES/INSTALL.WIM", true) }
+            val installEsdFile = sourceFiles.firstOrNull { it.path.equals("SOURCES/INSTALL.ESD", true) }
+            val udfWim = udfFileSizes.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
+            val udfEsd = udfFileSizes.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
+            if (udfWim != null && udfWim > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
+                return Result.RequiresWimSplit(listOf("SOURCES/INSTALL.WIM"))
+            }
+            if (udfEsd != null && udfEsd > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
+                return Result.Rejected("UDF install.esd exceeds FAT32's per-file limit and requires verified ESD-to-WIM conversion.")
+            }
+            if (udfWim != null && installWimFile != null && udfWim != installWimFile.sizeBytes) {
+                return Result.Rejected("ISO9660 and UDF install.wim sizes differ; UDF extent streaming is required before copying this source.")
+            }
+            if (udfEsd != null && installEsdFile != null && udfEsd != installEsdFile.sizeBytes) {
+                return Result.Rejected("ISO9660 and UDF install.esd sizes differ; UDF extent streaming is required before copying this source.")
+            }
+            if (installWimFile?.sizeBytes == WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES && udfWim == null) {
+                return Result.Rejected("ISO9660 install.wim is at the 32-bit size ceiling and no verified UDF size is available; refusing to copy a potentially truncated payload.")
+            }
+            val installWim = installWimFile?.sizeBytes
+            val installEsd = installEsdFile?.sizeBytes
             val planned = WindowsMediaPlanner.plan(
                 WindowsMediaPlanner.Request(
                     targetBytes = targetBytes,

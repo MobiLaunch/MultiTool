@@ -49,6 +49,31 @@ class WindowsUsbMediaPreparerTest {
         assertEquals(listOf("SOURCES/INSTALL.WIM"), (result as WindowsUsbMediaPreparer.Result.RequiresWimSplit).paths)
     }
 
+    @Test fun usesUdf64BitSizeToRequestWimSplit() {
+        val oversized = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 4096L
+        val result = WindowsUsbMediaPreparer.prepare(
+            files, targetBytes, 512, safetyReserveBytes = 0L,
+            udfFileSizes = mapOf("SOURCES/INSTALL.WIM" to oversized)
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.RequiresWimSplit)
+    }
+
+    @Test fun refusesDifferentIsoAndUdfPayloadSizes() {
+        val result = WindowsUsbMediaPreparer.prepare(
+            files, targetBytes, 512, safetyReserveBytes = 0L,
+            udfFileSizes = mapOf("SOURCES/INSTALL.WIM" to 8192L)
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
+    @Test fun refusesIso9660SizeCeilingWithoutUdf64BitMetadata() {
+        val saturated = files.map {
+            if (it.path == "SOURCES/INSTALL.WIM") it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) else it
+        }
+        val result = WindowsUsbMediaPreparer.prepare(saturated, targetBytes, 512, safetyReserveBytes = 0L)
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
     @Test fun oversizedEsdIsRejectedRatherThanByteSplit() {
         val esd = files.filterNot { it.path == "SOURCES/INSTALL.WIM" } +
             WindowsFileCopyPlanner.SourceFile("SOURCES/INSTALL.ESD", WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L)

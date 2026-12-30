@@ -28,6 +28,14 @@ class Iso9660FileCatalog private constructor(
         val sizeAmbiguous: Boolean = false
     )
 
+    /** Returns independently discovered UDF file sizes for ISO-bridge cross-checks. */
+    fun udfFileSizes(): Map<String, Long> {
+        val volume = UdfVolumeInspector.inspect(channel, imageSize)
+        return if (volume.fileSetDescriptorOffset != null && volume.rootDirectoryOffset != null) {
+            UdfVolumeInspector.inspectFiles(channel, imageSize, volume)
+        } else emptyMap()
+    }
+
     fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
         val unsupported = files.filter { it.interleaved || it.multiExtent || !it.extentInBounds || it.sizeAmbiguous }
         require(unsupported.isEmpty()) {
