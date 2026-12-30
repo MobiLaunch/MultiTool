@@ -35,6 +35,9 @@ object WindowsIsoInspector {
         val warnings = mutableListOf<String>()
         val udf = UdfVolumeInspector.inspect(channel, imageSize)
         val udfFiles = if (udf.fileSetDescriptorOffset != null) UdfVolumeInspector.inspectFiles(channel, imageSize, udf) else emptyMap()
+        if (udf.unsupportedPartitionMaps.isNotEmpty()) {
+            warnings += "UDF partition maps not traversed: ${udf.unsupportedPartitionMaps.joinToString()}. These layouts require dedicated translation before file discovery."
+        }
         if (udf.detected) warnings += if (udf.rootDirectoryOffset != null) {
             "UDF volume descriptors, File Set Descriptor, root directory, and bounded file-entry metadata were inspected (logical block size ${udf.logicalBlockSize} bytes). Unsupported allocation forms or partition maps may leave files undiscovered."
         } else if (udf.fileSetDescriptorOffset != null) {

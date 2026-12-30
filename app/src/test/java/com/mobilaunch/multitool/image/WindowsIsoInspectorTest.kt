@@ -212,6 +212,24 @@ class WindowsIsoInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+
+    @Test fun classifiesUnsupportedUdfTypeTwoPartitionMaps() {
+        assertEquals(
+            "Type-2 virtual partition map",
+            UdfVolumeInspector.describePartitionMap(2, 64, "*UDF Virtual Partition")
+        )
+        assertEquals(
+            "Type-2 sparable partition map",
+            UdfVolumeInspector.describePartitionMap(2, 64, "*UDF Sparable Partition")
+        )
+        assertEquals(
+            "Type-2 metadata partition map",
+            UdfVolumeInspector.describePartitionMap(2, 64, "*UDF Metadata Partition")
+        )
+        assertTrue(UdfVolumeInspector.describePartitionMap(2, 64, "unknown").startsWith("Unknown Type-2"))
+        assertTrue(UdfVolumeInspector.describePartitionMap(1, 5, "").contains("Malformed"))
+    }
+
     @Test fun rejectsCorruptElToritoCatalogChecksum() {
         val image = makeWindowsIso(1024L)
         image[20 * 2048 + 10] = (image[20 * 2048 + 10].toInt() xor 1).toByte()

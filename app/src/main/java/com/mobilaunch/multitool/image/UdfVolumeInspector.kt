@@ -25,12 +25,27 @@ internal object UdfVolumeInspector {
         val partitionStart: Long? = null,
         val partitionLength: Long? = null,
         val rootPartitionReference: Int? = null,
-        val partitionMappings: Map<Int, PartitionLocation> = emptyMap()
+        val partitionMappings: Map<Int, PartitionLocation> = emptyMap(),
+        val unsupportedPartitionMaps: List<String> = emptyList()
     )
 
     internal data class PartitionLocation(val start: Long, val length: Long)
     private data class Partition(val start: Long, val length: Long)
     private data class Type1Map(val volumeSequence: Int, val partitionNumber: Int)
+
+
+    internal fun describePartitionMap(type: Int, length: Int, entityIdentifier: String): String {
+        if (type == 2) {
+            return when (entityIdentifier) {
+                "*UDF Virtual Partition" -> "Type-2 virtual partition map"
+                "*UDF Sparable Partition" -> "Type-2 sparable partition map"
+                "*UDF Metadata Partition" -> "Type-2 metadata partition map"
+                else -> "Unknown Type-2 partition map (${entityIdentifier.ifBlank { "unidentified entity" }})"
+            }
+        }
+        if (type == 1 && length != 6) return "Malformed Type-1 partition map"
+        return "Unsupported partition map type $type (length $length)"
+    }
 
     fun inspect(channel: FileChannel, imageSize: Long): Result {
         if (imageSize < 257L * SECTOR || imageSize <= 0L) return Result(false)
@@ -81,6 +96,7 @@ internal object UdfVolumeInspector {
             }
 
             val maps = mutableListOf<Type1Map>()
+            val unsupportedMaps = mutableListOf<String>()
             var mapOffset = 440
             val mapEnd = mapOffset + mapLength.toInt()
             var supported = true
@@ -95,15 +111,20 @@ internal object UdfVolumeInspector {
                     supported = false
                     return@repeat
                 }
-                if (type != 1 || length != 6) {
-                    supported = false
-                } else {
+                if (type == 1 && length == 6) {
                     maps += Type1Map(u16(logicalVolume, mapOffset + 2), u16(logicalVolume, mapOffset + 4))
+                } else {
+                    val identifier = if (type == 2 && length >= 29) {
+                        String(logicalVolume, mapOffset + 5, 23, Charsets.US_ASCII).trimEnd('\u0000', ' ')
+                    } else ""
+                    unsupportedMaps += describePartitionMap(type, length, identifier)
+                    supported = false
                 }
                 mapOffset += length
             }
             if (!supported || mapOffset != mapEnd || maps.size != mapCount.toInt()) {
-                return Result(true, blockSize, partitionMapCount = mapCount.toInt())
+                return Result(true, blockSize, partitionMapCount = mapCount.toInt(),
+                    unsupportedPartitionMaps = unsupportedMaps.distinct())
             }
 
             // Long Allocation Descriptor for the File Set Descriptor is at LVD byte 248.
@@ -168,8 +189,8 @@ internal object UdfVolumeInspector {
     /**
      * Walks a bounded Type-1 UDF file tree. Supports File Entry and Extended
      * File Entry records with short, long, or embedded allocation descriptors.
-     * Reads descriptor records using the volume's logical block size. Allocation-extent
- * continuation and virtual/metadata partitions are not yet supported.
+     * Reads descriptor records using the volume's logical block size. Type-2
+     * virtual, sparable, and metadata maps are classified but not traversed.
      */
     fun inspectFiles(channel: FileChannel, imageSize: Long, volume: Result): Map<String, Long> {
         val blockSize = volume.logicalBlockSize ?: return emptyMap()
