@@ -214,21 +214,34 @@ class MainActivity : ComponentActivity() {
                                         check(usbManager.hasPermission(device)) { "USB permission expired. Select the drive again." }
                                         val connection = usbManager.openDevice(device)
                                             ?: error("Android could not open the USB device.")
-                                        val result = UsbMassStorageWriter(connection, device).use { writer ->
-                                            val input = contentResolver.openInputStream(uri)
-                                                ?: error("Could not open the selected image.")
-                                            input.use {
+                                        val results = UsbMassStorageWriter(connection, device).use { writer ->
+                                            val writeInput = contentResolver.openInputStream(uri)
+                                                ?: error("Could not reopen the selected image for writing.")
+                                            val written = writeInput.use {
                                                 writer.writeImage(it, size) { done, total ->
                                                     runOnUiThread {
-                                                        progress = if (total > 0) done.toFloat() / total.toFloat() else 0f
+                                                        progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                         status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
                                                     }
                                                 }
                                             }
+                                            val verifyInput = contentResolver.openInputStream(uri)
+                                                ?: error("Could not reopen the selected image for verification.")
+                                            val verified = verifyInput.use {
+                                                writer.verifyImage(it, size) { done, total ->
+                                                    runOnUiThread {
+                                                        progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
+                                                        status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
+                                                    }
+                                                }
+                                            }
+                                            Pair(written, verified)
                                         }
+                                        check(results.second.matches) { "SHA-256 read-back hashes do not match." }
                                         runOnUiThread {
                                             progress = 1f
-                                            status = "Flash completed · " + formatBytes(result.bytesWritten) + " written. Safe to eject the drive."
+                                            status = "Verified · " + formatBytes(results.first.bytesWritten) +
+                                                " written and read back. SHA-256: " + results.second.deviceSha256
                                             isWriting = false
                                         }
                                     } catch (t: Throwable) {
