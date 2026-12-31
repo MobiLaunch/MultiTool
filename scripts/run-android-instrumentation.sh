@@ -12,18 +12,51 @@ fi
 
 adb wait-for-device
 
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-app_install_status=$?
-if [ "$app_install_status" -ne 0 ]; then
-  echo "Debug APK installation failed: $app_install_status"
-  exit "$app_install_status"
+# Emulator package-manager startup can briefly drop the ADB connection under CI
+# load. Retry installs after confirming Android has completed boot and package
+# service calls are responding instead of failing the entire instrumentation job.
+wait_for_package_manager() {
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] &&
+       adb shell cmd package list packages >/dev/null 2>&1; then
+      return 0
+    fi
+    echo "Waiting for Android package manager (attempt $attempt/6)..."
+    sleep 5
+    adb wait-for-device
+  done
+  echo "Android package manager did not become ready."
+  return 1
+}
+
+install_apk() {
+  local apk="$1"
+  local label="$2"
+  local attempt
+  for attempt in 1 2 3; do
+    wait_for_package_manager || return 1
+    echo "Installing $label (attempt $attempt/3)..."
+    if adb install -r "$apk"; then
+      return 0
+    fi
+    echo "$label installation failed; reconnecting to emulator before retry."
+    adb reconnect offline >/dev/null 2>&1 || true
+    sleep $((attempt * 5))
+    adb wait-for-device
+  done
+  echo "$label installation failed after 3 attempts."
+  return 1
+}
+
+if ! install_apk app/build/outputs/apk/debug/app-debug.apk "debug APK"; then
+  echo "Debug APK installation failed."
+  exit 1
 fi
 
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-test_install_status=$?
-if [ "$test_install_status" -ne 0 ]; then
-  echo "Instrumentation APK installation failed: $test_install_status"
-  exit "$test_install_status"
+if ! install_apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "instrumentation APK"; then
+  echo "Instrumentation APK installation failed."
+  exit 1
 fi
 
 adb logcat -c
