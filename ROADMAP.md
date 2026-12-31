@@ -69,7 +69,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] Add deterministic tests for Ubuntu, Debian Live, Fedora, Arch, openSUSE and SystemRescue signatures; partial payloads; UEFI x64/ARM64 and legacy BIOS evidence; path normalization; and traversal rejection.
 - [x] Support direct raw writing for validated hybrid ISOs and clearly explain when it is the correct method.
 - [~] Add a separate file-copy/partition workflow for selected non-hybrid distributions where the bootloader/layout can be reproduced reliably. Initial x64 UEFI/FAT32 manifest and readiness preflight validates loader/config/payload evidence, safe destination paths, FAT32 per-file limits, case-insensitive collisions, directory conflicts, target capacity, and reserved space. A conservative GRUB config auditor now requires supplied config text and confirms literal kernel/initrd references exist in the copy manifest. It also rejects unresolved variables/device expressions and indirect boot dependencies it cannot resolve (root/prefix selection, search, module loading, included configs, loopback and related commands). This still does not reproduce/install the bootloader or write media.
-- [ ] Cover UEFI and legacy BIOS boot files, persistence only where the distribution supports a documented layout, and optional checksum verification.
+- [~] Add optional checksum verification. A streaming Linux source verifier now fingerprints each manifest file with SHA-256, checks exact byte counts against inspected sizes, and compares caller-supplied expected digests; this does not authenticate an image unless a trusted expected digest is provided. UEFI/legacy BIOS boot-file coverage and documented persistence layouts remain.
 - [ ] Build a tested compatibility catalogue (major distributions, rescue tools, architecture, boot mode, raw-vs-extracted method).
 - [ ] Test representative Ubuntu/Debian/Fedora/Arch and rescue images; do not label an untested ISO as bootable.
 
@@ -78,6 +78,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - Added a Linux-specific FAT32 manifest planner with traversal/path checks, case-insensitive collision detection, file/directory conflict rejection, per-file FAT32 bounds, overflow-safe capacity accounting, and explicit metadata/safety reserves.
 - Added an x64 UEFI readiness gate that requires recognized distribution payload, boot configuration and fallback EFI loader evidence, and blocks legacy BIOS, ARM64, generic layouts, incomplete payloads, or a manifest missing its loader. A conservative GRUB auditor checks literal kernel/initrd references against the manifest and rejects unresolved variables/device expressions plus unsupported indirect dependencies (device/root selection, module loading, included configs and loopback); only `boot/grub/grub.cfg` is accepted in this initial path. This is preflight only; no non-hybrid USB writer is enabled yet.
 - Added deterministic planner and readiness regression tests.
+- Added a streaming per-file SHA-256 verifier with exact-size checks, optional expected-digest comparisons, and rejection of unsafe/duplicate/unlisted checksum paths. A computed fingerprint detects later changes only when persisted and rechecked; it is not source authenticity by itself.
 
 ### Linux compatibility expansion — current implementation
 
