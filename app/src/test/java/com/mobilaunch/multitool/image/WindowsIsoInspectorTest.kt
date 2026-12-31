@@ -359,6 +359,7 @@ class WindowsIsoInspectorTest {
         } else {
             record("SOURCES".toByteArray(), 22, 2048, true)
             record("BOOTMGR;1".toByteArray(), 23, 1024, false)
+            record("EFI".toByteArray(), 23, 2048, true)
         }
         System.arraycopy(root, 0, bytes, 21 * 2048, 2048)
         val sources = ByteArray(2048)
