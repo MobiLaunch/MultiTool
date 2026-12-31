@@ -13,13 +13,13 @@ elseif(ANDROID_ABI STREQUAL "x86_64")
 else()
     message(FATAL_ERROR "Unsupported MultiTool native ABI: ${ANDROID_ABI}")
 endif()
-if(NOT CMAKE_SYSROOT OR NOT CMAKE_C_COMPILER)
+if(NOT CMAKE_SYSROOT OR NOT CMAKE_C_COMPILER OR NOT CMAKE_C_COMPILER_TARGET)
     message(FATAL_ERROR "Android NDK compiler and sysroot are required for wimlib.")
 endif()
 set(WIMLIB_SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/wimlib-src")
 set(WIMLIB_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/wimlib-output")
 set(WIMLIB_CC_WRAPPER "${CMAKE_CURRENT_BINARY_DIR}/wimlib-android-cc.sh")
-file(WRITE "${WIMLIB_CC_WRAPPER}" "#!/bin/sh\nexec \"${CMAKE_C_COMPILER}\" --target=${WIMLIB_TARGET}${CMAKE_SYSTEM_VERSION} --sysroot=\"${CMAKE_SYSROOT}\" \"$@\"\n")
+file(WRITE "${WIMLIB_CC_WRAPPER}" "#!/bin/sh\nexec \"${CMAKE_C_COMPILER}\" --target=${CMAKE_C_COMPILER_TARGET} --sysroot=\"${CMAKE_SYSROOT}\" -fuse-ld=lld \"$@\"\n")
 file(CHMOD "${WIMLIB_CC_WRAPPER}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 file(MAKE_DIRECTORY "${WIMLIB_OUTPUT_DIR}")
 ExternalProject_Add(wimlib_external
@@ -28,7 +28,7 @@ ExternalProject_Add(wimlib_external
     SOURCE_DIR "${WIMLIB_SOURCE_DIR}"
     CONFIGURE_COMMAND ""
     BUILD_COMMAND ${CMAKE_COMMAND} -E env
-        "CC=${WIMLIB_CC_WRAPPER}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=-O2 -fPIC" "LDFLAGS=-fuse-ld=lld"
+        "CC=${WIMLIB_CC_WRAPPER}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=${CMAKE_C_FLAGS} -O2 -fPIC" "LDFLAGS=-fuse-ld=lld"
         sh "${CMAKE_CURRENT_LIST_DIR}/build_wimlib.sh" "<SOURCE_DIR>" "${WIMLIB_OUTPUT_DIR}" "${WIMLIB_HOST}"
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS "${WIMLIB_OUTPUT_DIR}/libwim.so"
