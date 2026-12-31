@@ -329,6 +329,14 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 
 ## Linux FAT32 media execution
 
+- [x] Add Linux-manifest FAT32 cluster allocation without applying Windows-specific filename or WIM transformation rules.
+- [x] Add a gated Linux FAT32 execution pipeline that accepts only the Linux readiness result, streams and size-checks every ISO file before formatting, then reopens each source during copy and compares it against the preflight SHA-256.
+- [x] Require per-file USB read-back digest equality before directory records and mirrored FAT chains are committed; cancellation and expected trusted SHA-256 checksums are supported during source preflight.
+- [x] Add an ISO-backed Linux media preparer that inspects the source catalog, audits the GRUB configuration, builds a GPT/FAT32 layout and directory/allocation plan, and opens only manifest-approved ISO extents.
+- [x] Connect the prepared Linux plan to the USB mass-storage writer and main flash flow. The writer verifies source data before formatting, verifies copied data by USB read-back, and commits GPT only after the FAT32 payload and directory metadata are verified.
+- [ ] Reproduce/install the distro-specific EFI GRUB bootloader and required configuration assets; static GRUB dependency auditing and copying the ISO's EFI files are not equivalent to running grub-install or reproducing the optical ISO boot chain.
+- [ ] Validate the partition and boot chain on representative UEFI hardware or virtual machines. Current completion means verified GPT/FAT32 file-copy media, not certified bootability.
+
 - CI run #297 caught a test-fixture issue: the synthetic USB target was smaller than the planner's default 4 MiB metadata reserve. The fixture now uses a 16 MiB target; production capacity checks are unchanged.
 
 - [x] Add Linux-manifest FAT32 cluster allocation without applying Windows-specific filename or WIM transformation rules.

@@ -61,6 +61,7 @@ import com.mobilaunch.multitool.image.SparseImageExpander
 import com.mobilaunch.multitool.image.SourceImageFingerprint
 import com.mobilaunch.multitool.image.Iso9660FileCatalog
 import com.mobilaunch.multitool.image.WindowsUsbMediaPreparer
+import com.mobilaunch.multitool.image.LinuxUsbMediaPreparer
 import com.mobilaunch.multitool.image.WindowsInstallerWorkflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -443,7 +444,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     enabled = !isWriting && !inspectingImage,
                                     onClick = { picker.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*")) }
-                                ) { Text("Choose Windows ISO") }
+                                ) { Text("Choose installer ISO") }
                                 if (imageInspection?.format == "Windows ISO") {
                                     Text("Windows ISO inspected · " + imageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 } else {
@@ -852,9 +853,15 @@ class MainActivity : ComponentActivity() {
                                         enabled = !isWriting && !inspectingTarget && imageUri != null && (imageSize ?: 0L) > 0L &&
                                             selectedDeviceName != null && targetCapacity != null && imageFingerprint != null &&
                                             (imageInspection?.format != "Windows ISO" || windowsReadiness is WindowsInstallerWorkflow.Readiness.Ready) &&
-                                            (imageSize ?: Long.MAX_VALUE) <= (targetCapacity?.bytes ?: 0L),
+                                            (imageInspection?.format != "Linux ISO" || imageInspection?.rawUsbCompatible != null) &&
+                                            ((imageInspection?.format == "Linux ISO" && imageInspection?.rawUsbCompatible == false) ||
+                                                (imageSize ?: Long.MAX_VALUE) <= (targetCapacity?.bytes ?: 0L)),
                                         onClick = { confirmFlash = true }
-                                    ) { Text("Flash USB drive") }
+                                    ) { Text(when {
+                                        imageInspection?.format == "Windows ISO" -> "Create Windows installer"
+                                        imageInspection?.format == "Linux ISO" && imageInspection?.rawUsbCompatible == false -> "Create Linux UEFI media"
+                                        else -> "Flash USB drive"
+                                    }) }
                                     if (isWriting) {
                                         OutlinedButton(onClick = {
                                             cancelRequested.set(true)
@@ -884,6 +891,9 @@ class MainActivity : ComponentActivity() {
                                     ". The FAT32 payload is verified before the GPT partition table is committed. " +
                                     (when (val readiness = windowsReadiness) { is WindowsInstallerWorkflow.Readiness.Ready -> readiness.summary; is WindowsInstallerWorkflow.Readiness.Blocked -> readiness.reason }) + " " +
                                     "Detected target: " + (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") + ".")
+                            } else if (imageInspection?.format == "Linux ISO" && imageInspection?.rawUsbCompatible == false) {
+                                Text("This erases the selected USB drive and copies the inspected Linux ISO files to a GPT/FAT32 partition. The app verifies every source file before formatting, checks each copied file against its source SHA-256, reads data back from USB, and commits GPT last. The initial path is restricted to supported x64 UEFI layouts with an audited GRUB configuration. It does not install GRUB or guarantee that the USB will boot. Detected target: " +
+                                    (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") + ".")
                             } else {
                                 Text("This permanently overwrites the selected USB device with " + imageName +
                                     " (" + (imageSize?.let { formatBytes(it) } ?: "unknown size") + ").\n\n" +
@@ -998,11 +1008,6 @@ class MainActivity : ComponentActivity() {
                                             expandedCompressedFile?.delete()
                                             error("Flash blocked by image safety check: " + preflight.summary)
                                         }
-                                        if (preflight.format == "Linux ISO" && preflight.rawUsbCompatible != true) {
-                                            expandedSparseFile?.delete()
-                                            expandedCompressedFile?.delete()
-                                            error("Raw USB writing is blocked: this Linux ISO has no validated hybrid MBR. El Torito optical boot files alone do not establish USB bootability. Use a hybrid USB image or wait for the dedicated partitioned Linux media workflow.")
-                                        }
                                         if (preflight.format == "Unknown") {
                                             runOnUiThread { status = "Warning: image format is unknown; proceeding only after your confirmation." }
                                         } else {
@@ -1022,7 +1027,11 @@ class MainActivity : ComponentActivity() {
                                                 "The USB target capacity or sector size changed after inspection. Nothing was written; inspect the drive again."
                                             }
                                             val effectiveImageSize = stagedRawImage?.length() ?: size
-                                            check(preflight.format == "Windows ISO" || effectiveImageSize <= writer.capacity.bytes) {
+                                            check(preflight.format != "Linux ISO" || preflight.rawUsbCompatible != null) {
+                                                "Linux USB compatibility could not be determined safely; raw or partitioned writing is blocked."
+                                            }
+                                            val partitionedLinux = preflight.format == "Linux ISO" && preflight.rawUsbCompatible == false
+                                            check(preflight.format == "Windows ISO" || partitionedLinux || effectiveImageSize <= writer.capacity.bytes) {
                                                 "The selected image no longer fits the inspected USB target."
                                             }
                                             // Recheck after all preflight/expansion work and immediately before opening the write stream.
@@ -1119,6 +1128,53 @@ class MainActivity : ComponentActivity() {
                                                         stagingRoot.deleteRecursively()
                                                     }
                                                 }
+                                            } else if (partitionedLinux) {
+                                                val descriptor = contentResolver.openFileDescriptor(uri, "r")
+                                                    ?: error("Could not reopen the Linux ISO for random-access streaming.")
+                                                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { source ->
+                                                    val catalog = Iso9660FileCatalog.inspect(source.channel, size)
+                                                    val prepared = when (val result = LinuxUsbMediaPreparer.prepare(
+                                                        catalog, writer.capacity.bytes, writer.capacity.blockSize
+                                                    )) {
+                                                        is LinuxUsbMediaPreparer.Preparation.Ready -> result.media
+                                                        is LinuxUsbMediaPreparer.Preparation.Rejected -> error(result.reason)
+                                                    }
+                                                    runOnUiThread {
+                                                        status = "Linux preflight passed · " + prepared.profile.family.displayName +
+                                                            " · x64 UEFI · preparing FAT32 payload…"
+                                                    }
+                                                    val result = writer.writeLinuxIsoMedia(
+                                                        prepared,
+                                                        shouldCancel = { cancelRequested.get() }
+                                                    ) { stage, done, total ->
+                                                        runOnUiThread {
+                                                            val label = when {
+                                                                stage.startsWith("preflight:") -> "Verifying Linux ISO source"
+                                                                stage == "format" -> "Formatting Linux FAT32 volume"
+                                                                stage.startsWith("file:") -> "Copying " + stage.substringAfter("file:")
+                                                                stage == "directories-and-FAT" -> "Writing Linux directories and FAT"
+                                                                stage == "partition-table" -> "Committing GPT"
+                                                                else -> stage
+                                                            }
+                                                            updateOperationMetrics(done, label)
+                                                            progress = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                                                            status = label + " · " + formatBytes(done) + " of " + formatBytes(total)
+                                                        }
+                                                    }
+                                                    check(result.media.files.size == prepared.readiness.plan.files.size &&
+                                                        result.media.files.all { it.sourceSha256 == it.deviceSha256 }) {
+                                                        "One or more Linux files failed SHA-256 read-back verification."
+                                                    }
+                                                    check(result.media.format.bytesInitialized == result.media.format.bytesVerified &&
+                                                        result.media.directoryCommit.bytesWritten == result.media.directoryCommit.bytesVerified &&
+                                                        result.partitionTable.bytesWritten == result.partitionTable.bytesVerified) {
+                                                        "Linux FAT32 metadata, directory, or GPT read-back verification failed."
+                                                    }
+                                                    "Linux files copied and verified · " + prepared.profile.family.displayName +
+                                                        " · GPT/FAT32 · " + result.media.files.size + " files · " +
+                                                        formatBytes(result.media.sourceBytesWritten) +
+                                                        " copied · GPT metadata verified. GRUB installation and real-media boot validation are not yet implemented."
+                                                }
                                             } else {
                                                 val writeInput = stagedRawImage?.let { FileInputStream(it) }
                                                     ?: contentResolver.openInputStream(uri)
@@ -1185,7 +1241,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                            }) { Text(if (imageInspection?.format == "Windows ISO") "Create UEFI installer" else "Erase and write") }
+                            }) { Text(when {
+                                imageInspection?.format == "Windows ISO" -> "Create UEFI installer"
+                                imageInspection?.format == "Linux ISO" && imageInspection?.rawUsbCompatible == false -> "Create Linux UEFI media"
+                                else -> "Erase and write"
+                            }) }
                         },
                         dismissButton = {
                             OutlinedButton(onClick = { confirmFlash = false }) { Text("Cancel") }

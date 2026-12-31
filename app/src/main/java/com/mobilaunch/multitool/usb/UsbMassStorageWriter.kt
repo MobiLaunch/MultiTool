@@ -9,6 +9,7 @@ import com.mobilaunch.multitool.image.Fat32DirectoryDataWriter
 import com.mobilaunch.multitool.image.Fat32FatTableWriter
 import com.mobilaunch.multitool.image.Fat32DirectoryCommitter
 import com.mobilaunch.multitool.image.WindowsUsbMediaPreparer
+import com.mobilaunch.multitool.image.LinuxUsbMediaPreparer
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -196,6 +197,67 @@ class UsbMassStorageWriter(
      * Writes and verifies the Windows FAT32 payload first, then commits the partition table.
      * Call only after the UI has shown the target identity and obtained destructive confirmation.
      */
+    data class LinuxIsoMediaCommitResult(
+        val media: Fat32LinuxMediaPipeline.Result,
+        val partitionTable: PartitionTableWriteResult
+    )
+
+    /**
+     * Writes the Linux FAT32 payload first and commits GPT last.
+     * The caller must obtain explicit destructive confirmation and revalidate target identity.
+     */
+    fun writeLinuxIsoMedia(
+        prepared: LinuxUsbMediaPreparer.ResultReady,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
+    ): LinuxIsoMediaCommitResult {
+        check(!closed) { "Writer is closed." }
+        require(prepared.partitionPlan.targetBytes == capacity.bytes) {
+            "Prepared Linux target capacity no longer matches the connected USB device."
+        }
+        require(prepared.partitionPlan.logicalSectorBytes == capacity.blockSize &&
+            prepared.partitionTable.logicalSectorBytes == capacity.blockSize &&
+            prepared.fat32Layout.bytesPerSector == capacity.blockSize) {
+            "Prepared Linux sector geometry no longer matches the connected USB device."
+        }
+        val partitionEnd = Math.addExact(
+            prepared.fat32Layout.partitionStartLba,
+            prepared.fat32Layout.partitionSectors
+        )
+        require(prepared.fat32Layout.partitionStartLba > 0L && partitionEnd <= capacity.blocks) {
+            "Prepared Linux FAT32 partition exceeds the connected USB device."
+        }
+        require(prepared.partitionTable.writes.none {
+            it.lba >= prepared.fat32Layout.partitionStartLba && it.lba < partitionEnd
+        }) {
+            "Linux GPT metadata unexpectedly overlaps the FAT32 partition."
+        }
+        val media = Fat32LinuxMediaPipeline.execute(
+            layout = prepared.fat32Layout,
+            metadataWrites = prepared.fat32MetadataWrites,
+            readiness = prepared.readiness,
+            allocation = prepared.allocation,
+            directories = prepared.directories,
+            openSource = prepared::openSource,
+            formatVolume = { layout, writes, cancel, progress ->
+                formatFat32(layout, writes, cancel, progress)
+            },
+            writeFile = { layout, chain, input, cancel, progress ->
+                writeFat32File(layout, chain, input, cancel, progress)
+            },
+            commitDirectories = { layout, plan, cancel, progress ->
+                commitFat32DirectoryTree(layout, plan, cancel, progress)
+            },
+            shouldCancel = shouldCancel,
+            onProgress = onProgress
+        )
+        val table = writePartitionTable(
+            prepared.partitionTable,
+            shouldCancel
+        ) { done, total -> onProgress("partition-table", done, total) }
+        return LinuxIsoMediaCommitResult(media, table)
+    }
+
     fun writeWindowsIsoMedia(
         prepared: WindowsUsbMediaPreparer.Result.Ready,
         shouldCancel: () -> Boolean = { false },

@@ -1,0 +1,122 @@
+package com.mobilaunch.multitool.image
+
+import java.io.InputStream
+import java.nio.charset.StandardCharsets
+
+/**
+ * Builds a non-destructive x64 UEFI Linux FAT32 media plan from an inspected ISO.
+ * This prepares a partition and copies the ISO's files; it does not install GRUB
+ * or certify that firmware can boot the resulting volume.
+ */
+object LinuxUsbMediaPreparer {
+    data class ResultReady(
+        val profile: LinuxIsoCompatibilityCatalog.Profile,
+        val readiness: LinuxInstallerWorkflow.Readiness.Ready,
+        val partitionPlan: WindowsMediaPlanner.Plan,
+        val partitionTable: PartitionTableImage.Image,
+        val fat32Layout: Fat32Formatter.Layout,
+        val fat32MetadataWrites: List<PartitionTableImage.SectorWrite>,
+        val allocation: Fat32FileAllocation.Allocation,
+        val directories: Fat32DirectoryTreePlanner.Plan,
+        val warnings: List<String>,
+        private val sourceCatalog: Iso9660FileCatalog
+    ) {
+        fun openSource(file: LinuxFileCopyPlanner.PlannedFile): InputStream {
+            val planned = readiness.plan.files.singleOrNull {
+                it.destinationPath.equals(file.destinationPath, ignoreCase = true)
+            } ?: throw IllegalArgumentException("File is not part of this prepared Linux media plan.")
+            require(planned == file) { "Linux source metadata differs from the prepared manifest." }
+            return sourceCatalog.open(planned.sourcePath)
+        }
+    }
+
+    sealed class Preparation {
+        data class Ready(val media: ResultReady) : Preparation()
+        data class Rejected(val reason: String) : Preparation()
+    }
+
+    fun prepare(
+        catalog: Iso9660FileCatalog,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        safetyReserveBytes: Long = LinuxFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+    ): Preparation {
+        return try {
+            require(logicalSectorBytes > 0 && targetBytes > 0L && targetBytes % logicalSectorBytes == 0L) {
+                "USB capacity is not aligned to its logical sector size."
+            }
+            val isoSources = catalog.sourceFiles()
+            val sourceFiles = isoSources.map { LinuxFileCopyPlanner.SourceFile(it.path, it.sizeBytes) }
+            val profile = LinuxIsoCompatibilityCatalog.inspect(sourceFiles.map { it.path })
+            val grubConfigs = sourceFiles.filter {
+                it.path.replace('\\', '/').trim('/').equals("boot/grub/grub.cfg", ignoreCase = true)
+            }
+            if (grubConfigs.size != 1) {
+                return Preparation.Rejected("The ISO must contain exactly one boot/grub/grub.cfg for the initial audited Linux path.")
+            }
+            val config = readConfiguration(catalog.open(grubConfigs.single().path), 1024 * 1024)
+            val partitionPlan = when (val result = WindowsMediaPlanner.plan(
+                WindowsMediaPlanner.Request(
+                    targetBytes = targetBytes,
+                    logicalSectorBytes = logicalSectorBytes,
+                    firmware = WindowsMediaPlanner.Firmware.UEFI,
+                    fileSystem = WindowsMediaPlanner.FileSystem.FAT32
+                )
+            )) {
+                is WindowsMediaPlanner.Result.Ready -> result.plan
+                is WindowsMediaPlanner.Result.Rejected -> return Preparation.Rejected(result.reason)
+            }
+            val partition = partitionPlan.partitions.single()
+            val readiness = when (val result = LinuxInstallerWorkflow.evaluate(
+                profile = profile,
+                sourceFiles = sourceFiles,
+                targetBytes = partition.sizeBytes,
+                selection = LinuxInstallerWorkflow.Selection(),
+                safetyReserveBytes = safetyReserveBytes,
+                bootConfigurationContents = mapOf(grubConfigs.single().path to config)
+            )) {
+                is LinuxInstallerWorkflow.Readiness.Ready -> result
+                is LinuxInstallerWorkflow.Readiness.Blocked -> return Preparation.Rejected(result.reason)
+            }
+            val partitionTable = PartitionTableImage.build(partitionPlan)
+            val (layout, metadataWrites) = Fat32Formatter.build(partitionPlan)
+            val allocation = Fat32FileAllocation.allocateLinux(layout, readiness.plan.files)
+            val directories = Fat32DirectoryTreePlanner.plan(layout, allocation)
+            Preparation.Ready(
+                ResultReady(
+                    profile, readiness, partitionPlan, partitionTable, layout, metadataWrites,
+                    allocation, directories,
+                    partitionPlan.warnings + listOf(
+                        "Linux files are copied to a GPT/FAT32 UEFI partition. GRUB installation and boot-chain reproduction are not performed.",
+                        "A successful write verifies source and device data, not firmware bootability."
+                    ),
+                    catalog
+                )
+            )
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Preparation.Rejected(
+                "Linux ISO could not be safely prepared: " +
+                    (failure.message ?: failure.javaClass.simpleName)
+            )
+        }
+    }
+
+    private fun readConfiguration(input: InputStream, maxBytes: Int): String {
+        input.use { source ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = source.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                require(output.size() <= maxBytes - count) {
+                    "GRUB configuration exceeds the 1 MiB audit limit."
+                }
+                output.write(buffer, 0, count)
+            }
+            return output.toString(StandardCharsets.UTF_8.name())
+        }
+    }
+}
