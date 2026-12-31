@@ -15,7 +15,7 @@ class CompressedImageExpanderTest {
         val output = ByteArrayOutputStream()
         val progress = mutableListOf<Long>()
         val result = CompressedImageExpander.expand(
-            ByteArrayInputStream(gzip(payload)), output, onProgress = progress::add
+            ByteArrayInputStream(gzip(payload)), output, onProgress = { progress.add(it) }
         )
         assertArrayEquals(payload, output.toByteArray())
         assertEquals(CompressedImageExpander.Format.GZIP, result.format)
