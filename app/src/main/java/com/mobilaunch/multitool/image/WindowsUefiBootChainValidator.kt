@@ -23,7 +23,7 @@ object WindowsUefiBootChainValidator {
                 return Result.Rejected("The Windows ISO contains an unsafe boot-chain path.")
             }
             if (byPath.putIfAbsent(normalized, file) != null) {
-                return Result.Rejected("The Windows ISO contains duplicate boot-chain paths after case/version normalization: \${file.path}.")
+                return Result.Rejected("The Windows ISO contains duplicate boot-chain paths after case/version normalization: ${file.path}.")
             }
         }
 
