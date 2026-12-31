@@ -140,7 +140,8 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 | Commit | Change | CI / validation |
 |---|---|---|
 | [271ff13](https://github.com/MobiLaunch/MultiTool/commit/271ff13025c8596b5cbba25709450aa368ec51bb) | Cancel an active flash when its matching USB target is detached; unregister the receiver on activity teardown | CI pending |
-| [83cd1f4](https://github.com/MobiLaunch/MultiTool/commit/83cd1f49ee17e63178c983b7887fa33d7f4148f9) | Invoke Android emulator instrumentation through a standalone bash script | PASS — Android CI run [#221](https://github.com/MobiLaunch/MultiTool/actions/runs/52897019486) |\n| Pending | Add independent ChromeOS / ChromeOS Flex catalog caching, refresh and offline fallback; surface cache provenance in the recovery UI | CI pending |
+| [83cd1f4](https://github.com/MobiLaunch/MultiTool/commit/83cd1f49ee17e63178c983b7887fa33d7f4148f9) | Invoke Android emulator instrumentation through a standalone bash script | PASS — Android CI run [#221](https://github.com/MobiLaunch/MultiTool/actions/runs/52897019486) |
+| Pending | Add independent ChromeOS / ChromeOS Flex catalog caching, refresh and offline fallback; surface cache provenance in the recovery UI | CI pending |
 
 ## Commit tracking rule
 
