@@ -26,11 +26,11 @@ object LinuxGrubDependencyAuditor {
         configurationContents: Map<String, String>
     ): Result {
         val available = sourceFiles.mapNotNull { file ->
-            LinuxFileCopyPlanner.normalizePath(file.path)?.replace('\\\\', '/')
+            LinuxFileCopyPlanner.normalizePath(file.path)?.replace('\\', '/')
         }.distinctBy { it.lowercase(Locale.ROOT) }
         val byLower = available.associateBy { it.lowercase(Locale.ROOT) }
         val configs = configurationContents.mapNotNull { (path, contents) ->
-            val safe = LinuxFileCopyPlanner.normalizePath(path)?.replace('\\\\', '/') ?: return@mapNotNull null
+            val safe = LinuxFileCopyPlanner.normalizePath(path)?.replace('\\', '/') ?: return@mapNotNull null
             safe.lowercase(Locale.ROOT) to contents
         }.toMap()
         if (configs.isEmpty()) return Result.Rejected("No readable GRUB configuration was supplied to the dependency audit.")
@@ -118,7 +118,7 @@ object LinuxGrubDependencyAuditor {
         for (index in line.indices) {
             val c = line[index]
             if (escaped) { escaped = false; continue }
-            if (c == '\\\\' && quote != '\\'') { escaped = true; continue }
+            if (c == '\\' && quote != '\\'') { escaped = true; continue }
             if ((c == '"' || c == '\\'') && (quote == null || quote == c)) {
                 quote = if (quote == null) c else null
                 continue
@@ -135,7 +135,7 @@ object LinuxGrubDependencyAuditor {
         var escaped = false
         for (c in line) {
             if (escaped) { token.append(c); escaped = false; continue }
-            if (c == '\\\\' && quote != '\\'') { escaped = true; continue }
+            if (c == '\\' && quote != '\\'') { escaped = true; continue }
             if (c == '"' || c == '\\'') {
                 if (quote == null) quote = c else if (quote == c) quote = null else token.append(c)
                 continue
