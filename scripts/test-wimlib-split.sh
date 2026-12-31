@@ -44,7 +44,7 @@ done
 python3 - "${PARTS[@]}" <<'PY'
 import sys
 
-expected = b"MSWIM\\0\\0\\0"
+expected = b"MSWIM\0\0\0"
 for path in sys.argv[1:]:
     with open(path, "rb") as stream:
         actual = stream.read(8)
