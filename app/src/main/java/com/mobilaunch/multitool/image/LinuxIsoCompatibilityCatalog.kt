@@ -68,7 +68,7 @@ object LinuxIsoCompatibilityCatalog {
         )
         val bootConfig = has(
             "ISOLINUX/ISOLINUX.BIN", "BOOT/GRUB/GRUB.CFG", "EFI/BOOT/GRUB.CFG",
-            "SYSLINUX/SYSLINUX.CFG", "EFI/BOOT/BOOTX64.EFI"
+            "SYSLINUX/SYSLINUX.CFG"
         )
         return Profile(
             family = family,
