@@ -126,10 +126,40 @@ class MainActivity : ComponentActivity() {
             var operationStartedAtMs by remember { mutableStateOf(0L) }
             var operationBytesDone by remember { mutableStateOf(0L) }
             var operationBytesPerSecond by remember { mutableStateOf(0L) }
-            fun updateOperationMetrics(bytesDone: Long) {
+            var operationStartedAtEpochMs by remember { mutableStateOf(0L) }
+            var operationStage by remember { mutableStateOf("Preparing") }
+            var lastSessionPersistAtMs by remember { mutableStateOf(0L) }
+            var lastPersistedStage by remember { mutableStateOf("") }
+            val flashSessionStore = remember { FlashSessionStore(File(filesDir, "flash-session.properties")) }
+            var lastFlashSession by remember { mutableStateOf(flashSessionStore.load()) }
+
+            fun persistFlashSession(state: String, stage: String, message: String, force: Boolean = false) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if (!force && stage == lastPersistedStage && nowElapsed - lastSessionPersistAtMs < 1000L) return
+                val record = FlashSessionRecord(
+                    startedAtEpochMs = operationStartedAtEpochMs,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                    sourceName = imageName,
+                    targetName = selectedDeviceName ?: "Unknown USB device",
+                    stage = stage,
+                    state = state,
+                    bytesProcessed = operationBytesDone,
+                    bytesPerSecond = operationBytesPerSecond,
+                    message = message
+                )
+                flashSessionStore.save(record)
+                lastFlashSession = record
+                lastSessionPersistAtMs = nowElapsed
+                lastPersistedStage = stage
+            }
+
+            fun updateOperationMetrics(bytesDone: Long, stage: String = operationStage) {
+                val stageChanged = stage != operationStage
+                operationStage = stage
                 val elapsedMs = (SystemClock.elapsedRealtime() - operationStartedAtMs).coerceAtLeast(1L)
-                operationBytesDone = bytesDone
-                operationBytesPerSecond = (bytesDone * 1000L / elapsedMs).coerceAtLeast(0L)
+                operationBytesDone = bytesDone.coerceAtLeast(0L)
+                operationBytesPerSecond = (bytesDone.coerceAtLeast(0L) * 1000L / elapsedMs).coerceAtLeast(0L)
+                persistFlashSession("running", stage, "Operation in progress", force = stageChanged)
             }
             var isWriting by remember { mutableStateOf(false) }
             val cancelRequested = remember { AtomicBoolean(false) }
@@ -505,6 +535,20 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("3 · Flash image", style = MaterialTheme.typography.titleLarge)
                                 Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!isWriting) {
+                                    lastFlashSession?.let { session ->
+                                        Text("Previous flash · " + session.state.uppercase(Locale.US),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(session.sourceName + " → " + session.targetName,
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Text(session.stage + " · " + formatBytes(session.bytesProcessed) + " processed",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(session.message, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                                 if (isWriting) {
                                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                                     Text((progress * 100).toInt().toString() + "%")
@@ -574,8 +618,13 @@ class MainActivity : ComponentActivity() {
                                     expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null || expectedFingerprint == null) return@Button
                                 cancelRequested.set(false)
                                 operationStartedAtMs = SystemClock.elapsedRealtime()
+                                operationStartedAtEpochMs = System.currentTimeMillis()
                                 operationBytesDone = 0L
                                 operationBytesPerSecond = 0L
+                                operationStage = "Opening USB device"
+                                lastSessionPersistAtMs = 0L
+                                lastPersistedStage = ""
+                                persistFlashSession("running", operationStage, "Preparing USB operation", force = true)
                                 activeOperationCancel = cancelRequested
                                 activeOperationDeviceName = targetName
                                 isWriting = true
@@ -598,6 +647,7 @@ class MainActivity : ComponentActivity() {
                                                             shouldCancel = { cancelRequested.get() },
                                                             onProgress = { done, total ->
                                                                 runOnUiThread {
+                                                                    updateOperationMetrics(done, "Expanding sparse image")
                                                                     progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
                                                                     status = "Expanding sparse image · " + formatBytes(done) + " of " + formatBytes(total)
                                                                 }
@@ -668,7 +718,7 @@ class MainActivity : ComponentActivity() {
                                                             shouldCancel = { cancelRequested.get() },
                                                             onProgress = { done, total ->
                                                                 runOnUiThread {
-                                                                    updateOperationMetrics(done)
+                                                                    updateOperationMetrics(done, "Preparing Windows installer")
                                                                     val fraction = if (total > 0L) done.toFloat() / total.toFloat() else 0f
                                                                     progress = 0.02f + 0.08f * fraction.coerceIn(0f, 1f)
                                                                     status = if (done >= total) {
@@ -698,6 +748,7 @@ class MainActivity : ComponentActivity() {
                                                                 stage == "partition-table" -> "Committing GPT"
                                                                 else -> stage
                                                             }
+                                                            updateOperationMetrics(done, label)
                                                             status = label + " · " + formatBytes(done) + " of " + formatBytes(total)
                                                         }
                                                     }
@@ -725,7 +776,7 @@ class MainActivity : ComponentActivity() {
                                                 val written = writeInput.use {
                                                     writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                         runOnUiThread {
-                                                            updateOperationMetrics(done)
+                                                            updateOperationMetrics(done, "Writing image")
                                                             progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                             status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
                                                         }
@@ -737,7 +788,7 @@ class MainActivity : ComponentActivity() {
                                                 val verified = verifyInput.use {
                                                     writer.verifyImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                         runOnUiThread {
-                                                            updateOperationMetrics(done)
+                                                            updateOperationMetrics(done, "Verifying USB")
                                                             progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                             status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
                                                         }
@@ -751,18 +802,27 @@ class MainActivity : ComponentActivity() {
                                         expandedSparseFile?.delete()
                                         runOnUiThread {
                                             progress = 1f
+                                            persistFlashSession("completed", "Complete", summary, force = true)
                                             status = summary
                                             isWriting = false
                                         }
                                     } catch (t: Throwable) {
                                         expandedSparseFile?.delete()
                                         runOnUiThread {
-                                            status = if (cancelRequested.get()) {
+                                            val cancelled = cancelRequested.get()
+                                            val failureMessage = if (cancelled) {
                                                 "Cancelled. Completed data was flushed where possible, but the USB drive contains an incomplete image. Do not boot from it; restart the flash from the beginning."
                                             } else {
                                                 "Flash failed: " + (t.message ?: t.javaClass.simpleName) +
                                                     ". The drive may be incomplete; do not boot from it."
                                             }
+                                            persistFlashSession(
+                                                if (cancelled) "cancelled" else "failed",
+                                                if (cancelled) "Cancelled" else "Failed",
+                                                failureMessage,
+                                                force = true
+                                            )
+                                            status = failureMessage
                                             isWriting = false
                                         }
                                     } finally {
