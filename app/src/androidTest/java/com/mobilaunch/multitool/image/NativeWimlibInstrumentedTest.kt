@@ -14,8 +14,9 @@ import java.io.FileInputStream
 class NativeWimlibInstrumentedTest {
     @Test fun splitsRealWimThroughAndroidJniLibrary() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val input = File(context.getExternalFilesDir(null), "install.wim")
-        assertTrue("CI must push the real WIM fixture before instrumentation.", input.isFile && input.length() > 0L)
+        val input = File(context.cacheDir, "install.wim")
+        context.assets.open("install.wim").use { source -> input.outputStream().use(source::copyTo) }
+        assertTrue("Packaged real WIM fixture must be present.", input.isFile && input.length() > 0L)
 
         val output = File(context.cacheDir, "native-wim-jni-${System.nanoTime()}")
         assertTrue("Could not create native split output directory.", output.mkdirs())
