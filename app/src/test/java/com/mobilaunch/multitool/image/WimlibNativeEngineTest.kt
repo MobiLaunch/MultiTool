@@ -61,7 +61,7 @@ class WimlibNativeEngineTest {\n    private fun wimMagic() = byteArrayOf(0x4d, 0
                     16L
                 )
             }
-            assertTrue(failure.message.orEmpty().contains("declared UDF file size"))
+            assertTrue(failure.message.orEmpty().contains("inspected UDF size"))
             assertTrue(sourceStaging.listFiles().orEmpty().isEmpty())
             assertTrue(output.listFiles().orEmpty().isEmpty())
         } finally {
