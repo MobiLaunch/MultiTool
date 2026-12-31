@@ -21,9 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
@@ -285,7 +282,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            MaterialExpressiveTheme(
+            MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFFB8C5FF),
                     onPrimary = Color(0xFF18285C),
@@ -303,8 +300,7 @@ class MainActivity : ComponentActivity() {
                     onSurface = Color(0xFFE2E5F0),
                     onSurfaceVariant = Color(0xFFC2C7D6),
                     error = Color(0xFFFFB4AB)
-                ),
-                motionScheme = MotionScheme.expressive()
+                )
             ) {
                 Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                     Column(
@@ -717,7 +713,7 @@ class MainActivity : ComponentActivity() {
                                     ) { Text("Share diagnostics") }
                                 }
                                 if (isWriting) {
-                                    LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                    LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
                                     Text((progress * 100).toInt().toString() + "%")
                                     val elapsedSeconds = ((SystemClock.elapsedRealtime() - operationStartedAtMs).coerceAtLeast(0L) / 1000L)
                                     Text("Elapsed " + (elapsedSeconds / 60L) + "m " + (elapsedSeconds % 60L) +
