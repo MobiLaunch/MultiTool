@@ -45,7 +45,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] Android sparse v1 RAW/FILL/DONT_CARE/CRC32 expansion with limits and cancellation.
 - [x] Bounded ISO directory traversal for Windows/Linux boot payload detection.
 - [x] Capture a full-content SHA-256 fingerprint after inspection; re-read and compare exact size + digest immediately before flashing, blocking changed/truncated/extended sources.
-- [ ] Add archive/image format support policy and safe streaming extraction for required formats (ZIP, gzip, xz and supported disk containers).
+- [~] Archive/image format support: ChromeOS ZIP extraction and Brunch TAR.GZ preparation are bounded and path-safe; a new streaming GZIP/XZ raw-image expander adds output caps, cancellation, SHA-256, and decoder integrity checks. UI staging/selection integration and additional disk-container formats remain.
 - [~] Add low-storage preflight, cache budgeting, cleanup after process death, and safe handling of Android storage permission loss. ChromeOS recovery download preflight now accounts for the ZIP and extracted image coexisting plus a 64 MiB reserve; broader cache budgeting and cleanup after process death remain.
 - [ ] Add checksum/signature metadata display and provenance warnings; distinguish integrity hashes from authenticated publisher signatures.
 - [ ] Expand malformed/truncated/hostile image test fixtures and fuzz/property tests for parsers.
