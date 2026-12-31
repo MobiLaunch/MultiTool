@@ -127,7 +127,7 @@ object WindowsIsoInspector {
                 "Windows installation media detected · $architectureText · El Torito $platformName · " +
                     (if (hybridMbr) "hybrid MBR present" else "non-hybrid ISO") +
                     " · volume '$volume'$sizeText.",
-                emptyList(), warnings
+                emptyList(), warnings, windowsArchitecture = bootArchitecture.architecture
             )
         }
         val linuxKernel = files.keys.any {
