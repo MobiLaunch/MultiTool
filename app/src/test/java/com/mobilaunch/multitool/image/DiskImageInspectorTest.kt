@@ -224,6 +224,39 @@ class DiskImageInspectorTest {
         assertTrue(report.summary.contains("bounds"))
     }
 
+    @Test fun rejectsOverlappingGptPartitionsEvenWhenChecksumsAreValid() {
+        val image = makeGpt()
+        putBounds(image, 1024 + 128, 70L, 85L)
+        refreshEntryArrayCrc(image)
+        refreshHeaderCrc(image, 512)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("overlap"))
+    }
+
+    @Test fun rejectsOverlappingMbrPartitions() {
+        val image = ByteArray(100 * 512)
+        image[510] = 0x55
+        image[511] = 0xaa.toByte()
+        image[450] = 0x83.toByte()
+        image[466] = 0x07
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(454, 10)
+            putInt(458, 30)
+            putInt(470, 35)
+            putInt(474, 20)
+        }
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("overlap"))
+    }
+
+    private fun refreshEntryArrayCrc(image: ByteArray) {
+        val entries = image.copyOfRange(1024, 1024 + 128 * 4)
+        val header = ByteBuffer.wrap(image, 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        header.putInt(88, CRC32().apply { update(entries) }.value.toInt())
+    }
+
     private fun makeGpt(): ByteArray {
         val image = ByteArray(100 * 512)
         image[510] = 0x55
