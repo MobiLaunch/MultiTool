@@ -149,7 +149,8 @@ class DiskImageInspectorTest {
 
     @Test fun rejectsCorruptHeaderChecksum() {
         val image = makeGpt()
-        image[512 + 20] = (image[512 + 20].toInt() xor 1).toByte()
+        // Corrupt the stored header CRC, not the reserved field at offset 20.
+        image[512 + 16] = (image[512 + 16].toInt() xor 1).toByte()
         val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
         assertFalse(report.valid)
         assertTrue(report.summary.contains("CRC32"))
