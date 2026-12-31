@@ -27,6 +27,9 @@ class WimlibNativeEngine(
         outputDirectory: File,
         maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES
     ): List<WindowsUsbMediaPreparer.StagedSource> {
+        require(maxPartBytes in 1L..WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
+            "WIM split part size must fit within FAT32's per-file limit."
+        }
         require(sourceSizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
             "WIM stream is not larger than FAT32's per-file limit."
         }

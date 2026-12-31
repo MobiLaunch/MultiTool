@@ -619,17 +619,22 @@ class MainActivity : ComponentActivity() {
                                                     ?: error("Could not reopen the Windows ISO for random-access streaming.")
                                                 ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { source ->
                                                     val catalog = Iso9660FileCatalog.inspect(source.channel, size)
-                                                    val prepared = when (val plan = WindowsUsbMediaPreparer.prepare(
-                                                        catalog, writer.capacity.bytes, writer.capacity.blockSize
-                                                    )) {
-                                                        is WindowsUsbMediaPreparer.Result.Ready -> plan
-                                                        is WindowsUsbMediaPreparer.Result.RequiresWimSplit ->
-                                                            error("install.wim exceeds FAT32's per-file limit (${plan.paths.joinToString()}). Valid WIM-aware .swm splitting is not available yet; no USB writes were started.")
-                                                        is WindowsUsbMediaPreparer.Result.Rejected -> error(plan.reason)
-                                                    }
-                                                    val result = writer.writeWindowsIsoMedia(
-                                                        prepared, shouldCancel = { cancelRequested.get() }
-                                                    ) { stage, done, total ->
+                                                    val stagingRoot = File(cacheDir, "multitool-wim-${System.nanoTime()}")
+                                                    check(stagingRoot.mkdirs()) { "Could not create temporary Windows WIM staging storage." }
+                                                    try {
+                                                        runOnUiThread { status = "Preparing Windows installer · splitting large install.wim if required…" }
+                                                        val prepared = when (val plan = WindowsUsbMediaPreparer.prepareWithNativeWimSplit(
+                                                            catalog, writer.capacity.bytes, writer.capacity.blockSize,
+                                                            File(stagingRoot, "source"), File(stagingRoot, "split")
+                                                        )) {
+                                                            is WindowsUsbMediaPreparer.Result.Ready -> plan
+                                                            is WindowsUsbMediaPreparer.Result.RequiresWimSplit ->
+                                                                error("install.wim still exceeds FAT32's per-file limit after native split preparation.")
+                                                            is WindowsUsbMediaPreparer.Result.Rejected -> error(plan.reason)
+                                                        }
+                                                        val result = writer.writeWindowsIsoMedia(
+                                                            prepared, shouldCancel = { cancelRequested.get() }
+                                                        ) { stage, done, total ->
                                                         runOnUiThread {
                                                             progress = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                                                             val label = when {
@@ -655,6 +660,9 @@ class MainActivity : ComponentActivity() {
                                                     "Windows UEFI installer prepared and verified · " +
                                                         result.media.files.size + " files · " +
                                                         formatBytes(result.media.sourceBytesWritten) + " copied · GPT metadata verified."
+                                                    } finally {
+                                                        stagingRoot.deleteRecursively()
+                                                    }
                                                 }
                                             } else {
                                                 val writeInput = expandedSparseFile?.let { FileInputStream(it) }

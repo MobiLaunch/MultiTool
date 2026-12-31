@@ -139,6 +139,10 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
+| Pending | Wire UDF-backed WIM streams into native splitting and the Windows USB preparation UI; clean staged files after writing | CI pending |
+
+| Commit | Change | CI / validation |
+|---|---|---|
 | Pending | Qualify the remaining staged-source test constructors and verify the full UDF-to-SWM preparation path | CI pending |
 | [7c8f214](https://github.com/MobiLaunch/MultiTool/commit/7c8f21479c7e18753c8bc12dc9867b2ad3a1a522) | Resolve ambiguous ISO file sizes through exact UDF allocation extents and stream those extents without loading the file into memory | CI pending |
 | [a4afd17](https://github.com/MobiLaunch/MultiTool/commit/a4afd1743ee86354800c67c32164fa03db33125a) | Add short/long UDF allocation extent parser and bounded stream implementation | CI pending |

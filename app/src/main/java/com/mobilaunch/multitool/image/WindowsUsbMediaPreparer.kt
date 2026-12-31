@@ -145,6 +145,35 @@ object WindowsUsbMediaPreparer {
         }
     }
 
+    /** Runs the native wimlib engine when a UDF-backed install.wim exceeds FAT32's file limit. */
+    fun prepareWithNativeWimSplit(
+        catalog: Iso9660FileCatalog,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        sourceStagingDirectory: java.io.File,
+        splitOutputDirectory: java.io.File,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES,
+        maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES,
+        engine: WimlibNativeEngine = WimlibNativeEngine()
+    ): Result {
+        return try {
+            val installWim = catalog.sourceFiles().singleOrNull {
+                it.path.equals("SOURCES/INSTALL.WIM", true)
+            } ?: return prepare(catalog, targetBytes, logicalSectorBytes, safetyReserveBytes)
+            if (installWim.sizeBytes <= WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
+                return prepare(catalog, targetBytes, logicalSectorBytes, safetyReserveBytes)
+            }
+            val stagedParts = engine.split(
+                catalog.open(installWim.path), installWim.sizeBytes,
+                sourceStagingDirectory, splitOutputDirectory, maxPartBytes
+            )
+            prepareWithWimSplit(catalog, targetBytes, logicalSectorBytes, stagedParts, safetyReserveBytes)
+        } catch (failure: Exception) {
+            Result.Rejected("Native install.wim splitting failed safely: " +
+                (failure.message ?: failure.javaClass.simpleName))
+        }
+    }
+
     /** Source-manifest overload used by deterministic tests and non-ISO callers. */
     fun prepareWithWimSplit(
         sourceFiles: List<WindowsFileCopyPlanner.SourceFile>,
