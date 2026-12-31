@@ -106,4 +106,17 @@ class ChromeOsRecoveryCatalogTest {
         assertEquals(ChromeOsBoardMatch.UNKNOWN, assessChromeOsBoardMatch("", "coral"))
         assertEquals(ChromeOsBoardMatch.UNKNOWN, assessChromeOsBoardMatch("coral", " "))
     }
+
+    @Test fun downloadSpacePreflightAccountsForZipAndExtractedImage() {
+        val reserve = RECOVERY_DOWNLOAD_SPACE_RESERVE_BYTES
+        assertTrue(hasSufficientRecoveryDownloadSpace(1_000L + 2_000L + reserve, 1_000L, 2_000L, reserve))
+        assertFalse(hasSufficientRecoveryDownloadSpace(1_000L + 2_000L + reserve - 1L, 1_000L, 2_000L, reserve))
+        assertTrue(hasSufficientRecoveryDownloadSpace(4_000L + reserve, 0L, 2_000L, reserve))
+    }
+
+    @Test fun downloadSpacePreflightRejectsInvalidAndOverflowingSizes() {
+        assertFalse(hasSufficientRecoveryDownloadSpace(Long.MAX_VALUE, Long.MAX_VALUE, 2L))
+        assertFalse(hasSufficientRecoveryDownloadSpace(1_000L, -1L, 100L))
+        assertFalse(hasSufficientRecoveryDownloadSpace(1_000L, 100L, 0L))
+    }
 }
