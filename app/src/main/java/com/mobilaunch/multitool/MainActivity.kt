@@ -9,6 +9,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -122,6 +123,14 @@ class MainActivity : ComponentActivity() {
             var inspectingTarget by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf("Choose an image and connect a USB drive.") }
             var progress by remember { mutableStateOf(0f) }
+            var operationStartedAtMs by remember { mutableStateOf(0L) }
+            var operationBytesDone by remember { mutableStateOf(0L) }
+            var operationBytesPerSecond by remember { mutableStateOf(0L) }
+            fun updateOperationMetrics(bytesDone: Long) {
+                val elapsedMs = (SystemClock.elapsedRealtime() - operationStartedAtMs).coerceAtLeast(1L)
+                operationBytesDone = bytesDone
+                operationBytesPerSecond = (bytesDone * 1000L / elapsedMs).coerceAtLeast(0L)
+            }
             var isWriting by remember { mutableStateOf(false) }
             val cancelRequested = remember { AtomicBoolean(false) }
             var confirmFlash by remember { mutableStateOf(false) }
@@ -499,6 +508,12 @@ class MainActivity : ComponentActivity() {
                                 if (isWriting) {
                                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                                     Text((progress * 100).toInt().toString() + "%")
+                                    val elapsedSeconds = ((SystemClock.elapsedRealtime() - operationStartedAtMs).coerceAtLeast(0L) / 1000L)
+                                    Text("Elapsed " + (elapsedSeconds / 60L) + "m " + (elapsedSeconds % 60L) +
+                                        "s · " + formatBytes(operationBytesPerSecond) + "/s · " +
+                                        formatBytes(operationBytesDone) + " processed",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
@@ -558,6 +573,9 @@ class MainActivity : ComponentActivity() {
                                 if (uri == null || targetName == null || expectedDeviceId == null ||
                                     expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null || expectedFingerprint == null) return@Button
                                 cancelRequested.set(false)
+                                operationStartedAtMs = SystemClock.elapsedRealtime()
+                                operationBytesDone = 0L
+                                operationBytesPerSecond = 0L
                                 activeOperationCancel = cancelRequested
                                 activeOperationDeviceName = targetName
                                 isWriting = true
@@ -650,6 +668,7 @@ class MainActivity : ComponentActivity() {
                                                             shouldCancel = { cancelRequested.get() },
                                                             onProgress = { done, total ->
                                                                 runOnUiThread {
+                                                                    updateOperationMetrics(done)
                                                                     val fraction = if (total > 0L) done.toFloat() / total.toFloat() else 0f
                                                                     progress = 0.02f + 0.08f * fraction.coerceIn(0f, 1f)
                                                                     status = if (done >= total) {
@@ -669,6 +688,7 @@ class MainActivity : ComponentActivity() {
                                                             prepared, shouldCancel = { cancelRequested.get() }
                                                         ) { stage, done, total ->
                                                         runOnUiThread {
+                                                            updateOperationMetrics(done)
                                                             progress = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                                                             val label = when {
                                                                 stage.startsWith("preflight:") -> "Checking ISO source"
@@ -705,6 +725,7 @@ class MainActivity : ComponentActivity() {
                                                 val written = writeInput.use {
                                                     writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                         runOnUiThread {
+                                                            updateOperationMetrics(done)
                                                             progress = if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                             status = "Writing image · " + formatBytes(done) + " of " + formatBytes(total)
                                                         }
@@ -716,6 +737,7 @@ class MainActivity : ComponentActivity() {
                                                 val verified = verifyInput.use {
                                                     writer.verifyImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                         runOnUiThread {
+                                                            updateOperationMetrics(done)
                                                             progress = 0.5f + if (total > 0) (done.toFloat() / total.toFloat()) * 0.5f else 0f
                                                             status = "Verifying USB · " + formatBytes(done) + " of " + formatBytes(total)
                                                         }
