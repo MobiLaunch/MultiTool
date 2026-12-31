@@ -1262,6 +1262,16 @@ class MainActivity : ComponentActivity() {
      * bounded-memory cache copy when positional FileChannel reads are unsupported.
      */
     private fun inspectImageUri(uri: Uri, expectedSize: Long): DiskImageInspector.Report {
+        require(expectedSize > 0L) { "Image is empty." }
+        detectCompressedImageFormat(uri)?.let { format ->
+            return DiskImageInspector.Report(
+                "Compressed " + format.name,
+                true,
+                "Compressed raw image · " + format.name + " stream detected. It will be expanded and the resulting disk layout inspected before USB access.",
+                emptyList(),
+                listOf("Compressed stream integrity and expanded image layout are checked during flash preflight.")
+            )
+        }
         require(expectedSize >= 512L) { "Image is too small to inspect." }
         val descriptor = contentResolver.openFileDescriptor(uri, "r")
             ?: error("Could not open the selected image.")
