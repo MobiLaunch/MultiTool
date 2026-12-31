@@ -49,6 +49,44 @@ class DiskImageInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun duplicateRequiredPartitionLabelDoesNotGetMisclassifiedAsBrunch() {
+        val image = makeBrunchGptWithBackup()
+        val duplicateName = "KERN-A".toByteArray(Charsets.UTF_16LE)
+        val nameOffset = 2 * 512 + 3 * 128 + 56 // KERN-B entry
+        image.fill(0, nameOffset, nameOffset + 72)
+        System.arraycopy(duplicateName, 0, image, nameOffset, duplicateName.size)
+        syncBrunchEntryArrayChecksums(image)
+
+        val file = Files.createTempFile("multitool-brunch-duplicate-label", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertTrue(report.valid)
+                assertEquals("GPT", report.format)
+                assertEquals(null, report.rawUsbCompatible)
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun overlappingBrunchPartitionsDoNotGetMisclassifiedAsRawFlashable() {
+        val image = makeBrunchGptWithBackup()
+        // ROOT-A now starts inside KERN-A's final sector.
+        putBounds(image, 2 * 512 + 2 * 128, 42L, 55L)
+        syncBrunchEntryArrayChecksums(image)
+
+        val file = Files.createTempFile("multitool-brunch-overlap", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertTrue(report.valid)
+                assertEquals("GPT", report.format)
+                assertEquals(null, report.rawUsbCompatible)
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
     @Test fun genericChromeOsGptDoesNotGetMisclassifiedAsBrunch() {
         val image = makeGptWithBackup()
         val file = Files.createTempFile("multitool-generic-chromeos", ".img")
@@ -285,6 +323,16 @@ class DiskImageInspectorTest {
         putGuid(image, backupOffset + 56, diskGuid)
         refreshHeaderCrc(image, backupOffset)
         return image
+    }
+
+    private fun syncBrunchEntryArrayChecksums(image: ByteArray) {
+        val entryBytes = image.copyOfRange(2 * 512, 2 * 512 + 128 * 128)
+        val checksum = CRC32().apply { update(entryBytes) }.value.toInt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(512 + 88, checksum)
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(255 * 512 + 88, checksum)
+        System.arraycopy(entryBytes, 0, image, 223 * 512, entryBytes.size)
+        refreshHeaderCrc(image, 512)
+        refreshHeaderCrc(image, 255 * 512)
     }
 
     private fun refreshHeaderCrc(image: ByteArray, offset: Int) {
