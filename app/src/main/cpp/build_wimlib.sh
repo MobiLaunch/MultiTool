@@ -9,13 +9,19 @@ if ! grep -q -- '-version-info 42:0:27' "$SOURCE_DIR/Makefile.in"; then
 fi
 sed -i 's/-version-info 42:0:27/-avoid-version/' "$SOURCE_DIR/Makefile.in"
 cd "$SOURCE_DIR"
-BUILD_TRIPLET="$("$SOURCE_DIR/build-aux/config.guess")"
+BUILD_TRIPLET="$(CC=cc "$SOURCE_DIR/build-aux/config.guess")"
 echo "[wimlib] build triplet: $BUILD_TRIPLET; host triplet: $HOST_TRIPLET"
+printf 'int main(void) { return 0; }\\n' > "$OUTPUT_DIR/ndk-link-probe.c"
+if ! "$CC" ${CFLAGS:-} ${LDFLAGS:-} -o "$OUTPUT_DIR/ndk-link-probe" "$OUTPUT_DIR/ndk-link-probe.c"; then
+    echo "[wimlib] Android NDK compiler/linker probe failed." >&2
+    exit 1
+fi
+rm -f "$OUTPUT_DIR/ndk-link-probe" "$OUTPUT_DIR/ndk-link-probe.c"
 if ! ./configure --build="$BUILD_TRIPLET" --host="$HOST_TRIPLET" --without-fuse --without-ntfs-3g --disable-static --enable-shared > "$OUTPUT_DIR/configure.log" 2>&1; then
     echo "[wimlib] configure failed; configure output follows:" >&2
     cat "$OUTPUT_DIR/configure.log" >&2 || true
     echo "[wimlib] config.log diagnostic tail follows:" >&2
-    tail -n 200 config.log >&2 || true
+    cat config.log >&2 || true
     exit 1
 fi
 cat "$OUTPUT_DIR/configure.log"
