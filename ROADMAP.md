@@ -327,6 +327,13 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [~] Validate non-zero disk and unique partition GUIDs, the zeroed GPT header reserved field, and protective-MBR entry count/start/size consistency. Corrected the validator to avoid treating bytes within the unique partition GUID as a nonexistent reserved field; synthetic fixtures now populate disk GUIDs and cover zero/duplicate partition GUIDs, header reserved field and protective-MBR bounds. Follow-up run #286 isolated one stale checksum-corruption test that flipped the reserved-field byte rather than the CRC field; corrected to flip the stored header CRC. CI pending. Real-world compatibility fixtures remain.
 
 
+## Linux GRUB static dependency audit
+
+- [x] Add bounded recursive resolution of literal `source`/`configfile` includes, explicit x64 EFI `insmod` module files, and literal font/background assets against the ISO manifest.
+- [x] Reject missing/ambiguous modules, missing included configurations/assets, dynamic paths, dynamic root/prefix selection, unsupported device-dependent commands, and excessive config recursion.
+- [x] Surface the dependency audit summary or exact unresolved reason in Linux preparation warnings; this remains diagnostic and does not certify embedded GRUB module closure or firmware handoff.
+- [ ] Add signed shim/GRUB pairing and embedded-module analysis from real distro fixtures; keep bootability disabled until a generated media layout is VM-boot-tested.
+
 ## Linux EFI/GRUB boot-chain inventory
 
 - [x] Add a bounded, case-insensitive inventory of the x64 EFI fallback loader, EFI executables, shim/MokManager candidates, GRUB configuration files, GRUB modules, grubenv files, fonts, and locale assets.

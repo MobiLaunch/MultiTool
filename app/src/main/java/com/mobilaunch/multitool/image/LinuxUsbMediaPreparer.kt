@@ -56,6 +56,17 @@ object LinuxUsbMediaPreparer {
                 return Preparation.Rejected("The ISO must contain exactly one boot/grub/grub.cfg for the initial audited Linux path.")
             }
             val config = readConfiguration(catalog.open(grubConfigs.single().path), 1024 * 1024)
+            val grubConfigContents = linkedMapOf(grubConfigs.single().path to config)
+            val additionalConfigs = sourceFiles.filter {
+                val path = it.path.replace('\\\\', '/')
+                (path.substringAfterLast('/').equals("grub.cfg", true) ||
+                    path.substringAfterLast('/').equals("grub.conf", true)) &&
+                    !path.equals(grubConfigs.single().path, true)
+            }.take(31)
+            for (candidate in additionalConfigs) {
+                grubConfigContents[candidate.path] = readConfiguration(catalog.open(candidate.path), 1024 * 1024)
+            }
+            val grubDependencyAudit = LinuxGrubDependencyAuditor.inspect(sourceFiles, grubConfigContents)
             val efiInventory = when (val audit = LinuxEfiBootChainAuditor.inspect(sourceFiles)) {
                 is LinuxEfiBootChainAuditor.Result.Inspected -> audit.inventory
                 is LinuxEfiBootChainAuditor.Result.Rejected -> return Preparation.Rejected(audit.reason)
@@ -93,6 +104,10 @@ object LinuxUsbMediaPreparer {
                     allocation, directories,
                     partitionPlan.warnings + listOf(
                         efiInventory.summary,
+                        when (grubDependencyAudit) {
+                            is LinuxGrubDependencyAuditor.Result.Inspected -> grubDependencyAudit.inventory.summary
+                            is LinuxGrubDependencyAuditor.Result.Rejected -> "GRUB dependency audit incomplete: ${grubDependencyAudit.reason}"
+                        },
                         "Linux files are copied to a GPT/FAT32 UEFI partition. EFI inventory is informational; runtime GRUB dependencies and distro-specific boot-chain reproduction are not verified.",
                         "A successful write verifies source and device data, not firmware bootability."
                     ),
