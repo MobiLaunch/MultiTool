@@ -46,8 +46,6 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb shell mkdir -p /sdcard/Android/data/com.mobilaunch.multitool.debug/files
-            adb push app/build/wim-fixtures/install.wim /sdcard/Android/data/com.mobilaunch.multitool.debug/files/install.wim
             gradle connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
