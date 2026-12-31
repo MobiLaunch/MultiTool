@@ -53,6 +53,9 @@ class UdfVolumeInspectorTest {
     @Test fun parsesLongAllocationDescriptorUsingItsOwnPartitionReference() {
         val file = Files.createTempFile("udf-long-ad", ".bin").toFile()
         try {
+            FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { channel ->
+                channel.write(ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4)), 10_240L)
+            }
             val allocation = ByteArray(16)
             ByteBuffer.wrap(allocation).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(4).putInt(2).putShort(1).put(byteArrayOf(0, 0, 0, 0, 0, 0))
