@@ -21,7 +21,7 @@ class LinuxInstallerWorkflowTest {
         val result = LinuxInstallerWorkflow.evaluate(
             ubuntu, files, 16L * 1024L * 1024L,
             safetyReserveBytes = 0L,
-            bootConfigurationContents = mapOf("boot/grub/grub.cfg" to "linux /casper/vmlinuz boot=casper\\ninitrd /casper/initrd")
+            bootConfigurationContents = mapOf("boot/grub/grub.cfg" to "linux /casper/vmlinuz boot=casper\ninitrd /casper/initrd")
         )
         assertTrue("Unexpected result: $result", result is LinuxInstallerWorkflow.Readiness.Ready)
         val ready = result as LinuxInstallerWorkflow.Readiness.Ready
