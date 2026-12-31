@@ -46,7 +46,7 @@ class Iso9660FileCatalog private constructor(
     }
 
     /** Returns independently discovered UDF file sizes for ISO-bridge cross-checks. */
-    fun udfFileSizes(): Map<String, Long> = udfEntries.mapValues { it.value.sizeBytes }
+    fun udfFileSizes(): Map<String, Long> = udfEntries.values.associate { entry -> entry.path to entry.sizeBytes }
 
     fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
         val unsupported = files.filter { entry ->
