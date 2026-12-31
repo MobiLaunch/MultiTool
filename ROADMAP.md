@@ -271,7 +271,7 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Report x64, ARM64, multi-architecture, or unknown EFI-loader evidence without inferring architecture from the ISO filename or unrelated files.
 - [x] Add deterministic tests for case-insensitive paths, slash normalization, multi-architecture media, unknown loaders, and unrelated EFI paths.
 - [x] Connect the detected EFI-loader architecture to the guided Windows profile and repeat the match check at the destructive-write boundary; unknown, ARM64-only, and multi-architecture media are blocked pending deeper setup-image inspection.
-- [ ] Inspect Windows boot.wim and install.wim/install.esd metadata to confirm the actual setup image architecture; EFI loader presence alone is not sufficient proof.
+- [x] Inspect Windows boot.wim and install.wim/install.esd metadata to confirm the actual setup image architecture; every image in both containers must be x64.
 - [ ] Continue NTFS work only with a validated UEFI:NTFS bootloader asset, a real NTFS formatter/writer, and reproducible boot-chain tests. The current FAT32 workflow remains the only enabled Windows writer.
 
 
@@ -281,7 +281,7 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Parse x86 (0), x64/AMD64 (9), and ARM64 (12) per-image values; mixed, missing, malformed, and unsupported metadata fail closed.
 - [x] Add deterministic unit tests for single/multi-image x64, ARM64, mixed architectures, x86, missing metadata, and malformed native output.
 - [x] Extend the real WIM fixture and Android emulator instrumentation to exercise metadata inspection through the built native library before the split/rejoin test.
-- [ ] Stream and inspect both `sources/boot.wim` and `sources/install.wim`/`install.esd` from selected ISO media, then require setup and install image architecture compatibility at the final flash boundary.
+- [x] Stream and inspect both `sources/boot.wim` and `sources/install.wim`/`install.esd` from selected ISO media, then require setup and install image architecture compatibility at the final flash boundary.
 
 
 ## Windows ISO setup-image architecture preflight
@@ -291,3 +291,13 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Reject missing, ambiguous, truncated, mixed-architecture, ARM64, x86, and unreadable image metadata before destructive USB operations.
 - [x] Add unit tests for x64 acceptance, ARM64/mixed rejection, missing metadata, and WIM/ESD payload naming.
 - [ ] Add a reproducible end-to-end ISO fixture with real boot.wim/install.wim files and verify complete Windows USB media creation and boot behavior on physical UEFI hardware.
+
+
+## Windows x64 UEFI boot-chain preflight
+
+- [x] Require the exact x64 fallback loader `EFI/BOOT/BOOTX64.EFI` before the Windows FAT32 writer can proceed.
+- [x] Require a non-empty `EFI/Microsoft/Boot/BCD` store; missing or empty BCD metadata fails before target formatting.
+- [x] Normalize slash direction, case, and ISO version suffixes when validating boot-chain paths; reject duplicate normalized paths.
+- [x] Add unit tests for complete, missing, empty, and duplicate boot-chain entries.
+- [ ] Parse and validate the BCD store contents and referenced boot applications; current validation confirms the required file exists and has a non-zero extent, not that its internal records are semantically valid.
+- [ ] Verify the complete media layout in a virtual machine and on physical x64 UEFI hardware.

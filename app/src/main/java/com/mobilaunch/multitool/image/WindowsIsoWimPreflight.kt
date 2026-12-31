@@ -48,6 +48,10 @@ object WindowsIsoWimPreflight {
         val sources = try { catalog.sourceFiles() } catch (failure: Exception) {
             return Result.Rejected("Windows ISO file catalog is incomplete: ${failure.message ?: failure.javaClass.simpleName}")
         }
+        when (val chain = WindowsUefiBootChainValidator.validate(sources)) {
+            is WindowsUefiBootChainValidator.Result.Ready -> Unit
+            is WindowsUefiBootChainValidator.Result.Rejected -> return Result.Rejected(chain.reason)
+        }
         val boot = sources.singleOrNull { it.path.equals("SOURCES/BOOT.WIM", true) }
             ?: return Result.Rejected("The ISO must contain one unambiguous SOURCES/BOOT.WIM.")
         val installCandidates = sources.filter {
