@@ -16,14 +16,14 @@ object WindowsUefiBootChainValidator {
     fun validate(files: List<WindowsFileCopyPlanner.SourceFile>): Result {
         val byPath = linkedMapOf<String, WindowsFileCopyPlanner.SourceFile>()
         for (file in files) {
-            val normalized = file.path.replace('\\\\', '/').trim('/')
+            val normalized = file.path.replace('\\', '/').trim('/')
                 .replace(Regex("(?i);[0-9]+$"), "")
                 .lowercase(Locale.ROOT)
             if (normalized.isBlank() || normalized.split('/').any { it == "." || it == ".." }) {
                 return Result.Rejected("The Windows ISO contains an unsafe boot-chain path.")
             }
             if (byPath.putIfAbsent(normalized, file) != null) {
-                return Result.Rejected("The Windows ISO contains duplicate boot-chain paths after case/version normalization: ${file.path}.")
+                return Result.Rejected("The Windows ISO contains duplicate boot-chain paths after case/version normalization: \${file.path}.")
             }
         }
 
