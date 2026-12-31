@@ -10,12 +10,12 @@ class WindowsUefiBootChainValidatorTest {
 
     @Test fun acceptsCompleteX64UefiBootChainCaseInsensitively() {
         val result = WindowsUefiBootChainValidator.validate(listOf(
-            file("efi\\\\boot\\\\bootx64.efi;1"),
+            file("efi\boot\bootx64.efi;1"),
             file("EFI/Microsoft/Boot/BCD;1")
         ))
         assertTrue(result is WindowsUefiBootChainValidator.Result.Ready)
         val ready = result as WindowsUefiBootChainValidator.Result.Ready
-        assertEquals("efi\\\\boot\\\\bootx64.efi;1", ready.loaderPath)
+        assertEquals("efi\boot\bootx64.efi;1", ready.loaderPath)
         assertEquals("EFI/Microsoft/Boot/BCD;1", ready.bcdPath)
     }
 
