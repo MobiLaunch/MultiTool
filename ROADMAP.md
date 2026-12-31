@@ -78,6 +78,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] Search ChromeOS Flex recovery catalog.
 - [x] Download recovery ZIP, extract the catalog-named image safely, and validate catalog size/SHA-1.
 - [x] Select the verified recovery image for the existing raw flash + read-back verification path.
+- [x] Extract only one exact root-level catalog-named ZIP entry into a unique temporary file; reject nested basename matches, unsafe catalog filenames, duplicate matching entries, size mismatches, and SHA-1 mismatches before selecting the image.
 - [~] Add stronger catalog refresh/cache/offline behavior and clear device-board matching warnings. Independent versioned caches, 24-hour freshness, forced refresh, atomic persistence, clearly labeled stale-cache fallback, and exact target-board matching with a download gate are implemented; physical USB and target-device validation remain.
 - [ ] Test current ChromeOS and Flex recovery images end-to-end on physical USB media and target Chromebook hardware.
 
