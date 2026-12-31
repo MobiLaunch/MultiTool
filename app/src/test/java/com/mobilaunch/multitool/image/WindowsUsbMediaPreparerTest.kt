@@ -90,8 +90,8 @@ class WindowsUsbMediaPreparerTest {
                 it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) else it
         }
         val staged = listOf(
-            StagedSource("SOURCES/INSTALL.SWM", 3L) { java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
-            StagedSource("SOURCES/INSTALL2.SWM", 2L) { java.io.ByteArrayInputStream(byteArrayOf(4, 5)) }
+            WindowsUsbMediaPreparer.StagedSource("SOURCES/INSTALL.SWM", 3L) { java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
+            WindowsUsbMediaPreparer.StagedSource("SOURCES/INSTALL2.SWM", 2L) { java.io.ByteArrayInputStream(byteArrayOf(4, 5)) }
         )
         val trueWimSize = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 8192L
         val result = WindowsUsbMediaPreparer.prepareWithWimSplit(
@@ -123,7 +123,7 @@ class WindowsUsbMediaPreparerTest {
         }
         val result = WindowsUsbMediaPreparer.prepareWithWimSplit(
             oversized, targetBytes, 512,
-            listOf(StagedSource("SOURCES/INSTALL.SWM", 3L) {
+            listOf(WindowsUsbMediaPreparer.StagedSource("SOURCES/INSTALL.SWM", 3L) {
                 java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3))
             }),
             safetyReserveBytes = 0L

@@ -139,11 +139,11 @@ Every implementation commit must update the relevant checkboxes above in the **s
 
 | Commit | Change | CI / validation |
 |---|---|---|
-| Pending | Add UDF allocation descriptor and streaming regression tests; integrate the new UDF stream into native WIM preparation | CI pending |
+| Pending | Qualify the remaining staged-source test constructors and verify the full UDF-to-SWM preparation path | CI pending |
 | [7c8f214](https://github.com/MobiLaunch/MultiTool/commit/7c8f21479c7e18753c8bc12dc9867b2ad3a1a522) | Resolve ambiguous ISO file sizes through exact UDF allocation extents and stream those extents without loading the file into memory | CI pending |
 | [a4afd17](https://github.com/MobiLaunch/MultiTool/commit/a4afd1743ee86354800c67c32164fa03db33125a) | Add short/long UDF allocation extent parser and bounded stream implementation | CI pending |
 
-| [dda7224](https://github.com/MobiLaunch/MultiTool/commit/dda7224a8424d67914d413f81d660031264ab8bb) | Add end-to-end staged SWM manifest/source tests, including saturated ISO size resolved by UDF 64-bit metadata | CI pending |
+| [dda7224](https://github.com/MobiLaunch/MultiTool/commit/dda7224a8424d67914d413f81d660031264ab8bb) | Add end-to-end staged SWM manifest/source tests, including saturated ISO size resolved by UDF 64-bit metadata | FAIL — Android CI run [#187](https://github.com/MobiLaunch/MultiTool/actions/runs/52869167224); nested StagedSource test constructors needed qualification |
 | [bd706fa](https://github.com/MobiLaunch/MultiTool/commit/bd706fad460e0440052a456bf8ca11c1208d33ec) | Correct Windows path normalization in staged split preparation | CI pending |
 | [bb7f541](https://github.com/MobiLaunch/MultiTool/commit/bb7f5414fda8f3237fa323178516da4c854d5bb1) | Connect staged SWM parts to Windows USB media planning and original ISO streams | CI pending |
 | [8ff7fb0](https://github.com/MobiLaunch/MultiTool/commit/8ff7fb01f03c0d4598d5e8e36ecf25d66fdc110a) | Add streamed WIM input staging, exact declared-length validation and temporary-file cleanup | CI run [#184](https://github.com/MobiLaunch/MultiTool/actions/runs/52868882353): unit tests and APK build passed; workflow cleanup completing |
