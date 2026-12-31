@@ -84,6 +84,53 @@ class WindowsUsbMediaPreparerTest {
         }
     }
 
+    @Test fun integratesStagedWimPartsAndUsesUdf64BitSizeForSaturatedIsoEntry() {
+        val saturated = files.map {
+            if (it.path.equals("SOURCES/INSTALL.WIM", true))
+                it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) else it
+        }
+        val staged = listOf(
+            StagedSource("SOURCES/INSTALL.SWM", 3L) { java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
+            StagedSource("SOURCES/INSTALL2.SWM", 2L) { java.io.ByteArrayInputStream(byteArrayOf(4, 5)) }
+        )
+        val trueWimSize = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 8192L
+        val result = WindowsUsbMediaPreparer.prepareWithWimSplit(
+            saturated, targetBytes, 512, staged, safetyReserveBytes = 0L,
+            udfFileSizes = mapOf("sources/install.wim" to trueWimSize)
+        )
+        assertTrue("Unexpected split preparation: $result", result is WindowsUsbMediaPreparer.Result.Ready)
+        val ready = result as WindowsUsbMediaPreparer.Result.Ready
+        assertFalse(ready.windowsFiles.manifest.files.any {
+            it.destinationPath.equals("SOURCES/INSTALL.WIM", true)
+        })
+        assertEquals(
+            listOf("SOURCES/INSTALL.SWM", "SOURCES/INSTALL2.SWM"),
+            ready.windowsFiles.manifest.files.filter { it.destinationPath.endsWith(".SWM", true) }
+                .map { it.destinationPath }.sorted()
+        )
+        for (file in ready.windowsFiles.manifest.files.filter { it.destinationPath.endsWith(".SWM", true) }) {
+            assertArrayEquals(
+                if (file.destinationPath.endsWith("INSTALL.SWM", true)) byteArrayOf(1, 2, 3) else byteArrayOf(4, 5),
+                ready.openSource(file).use { it.readBytes() }
+            )
+        }
+    }
+
+    @Test fun rejectsSplitPreparationWhenStagedPartsDoNotMatchManifest() {
+        val oversized = files.map {
+            if (it.path.equals("SOURCES/INSTALL.WIM", true))
+                it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L) else it
+        }
+        val result = WindowsUsbMediaPreparer.prepareWithWimSplit(
+            oversized, targetBytes, 512,
+            listOf(StagedSource("SOURCES/INSTALL.SWM", 3L) {
+                java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3))
+            }),
+            safetyReserveBytes = 0L
+        )
+        assertTrue(result is WindowsUsbMediaPreparer.Result.Rejected)
+    }
+
     @Test fun oversizedInstallWimRequestsARealWimSplit() {
         val oversized = files.map {
             if (it.path == "SOURCES/INSTALL.WIM") it.copy(sizeBytes = WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L) else it
