@@ -155,7 +155,7 @@ object WindowsUsbMediaPreparer {
         udfFileSizes: Map<String, Long> = emptyMap()
     ): Result {
         val udfWim = udfFileSizes.entries.firstOrNull {
-            it.key.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
+            it.key.replace('\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
         }?.value
         val adjustedSources = sourceFiles.map { source ->
             if (source.path.equals("SOURCES/INSTALL.WIM", true) &&
@@ -169,7 +169,7 @@ object WindowsUsbMediaPreparer {
             is WindowsWimSplitManifest.Result.Rejected -> return Result.Rejected(result.reason)
         }
         val udfWithoutOriginalWim = udfFileSizes.filterKeys {
-            !it.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
+            !it.replace('\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
         }
         return when (val prepared = prepare(
             replacement.sourceFiles, targetBytes, logicalSectorBytes, safetyReserveBytes,
