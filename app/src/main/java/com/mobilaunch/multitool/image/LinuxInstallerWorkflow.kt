@@ -40,7 +40,9 @@ object LinuxInstallerWorkflow {
         if (!profile.x64EfiLoaderFound) {
             return Readiness.Blocked("The ISO does not contain the x64 UEFI fallback loader required by this workflow.")
         }
-        val normalized = sourceFiles.map { it.path.replace('\\\\', '/').trim('/').lowercase(java.util.Locale.ROOT) }.toSet()
+        val normalized = sourceFiles.map {
+            it.path.replace('\\', '/').trim('/').lowercase(java.util.Locale.ROOT)
+        }.toSet()
         if ("efi/boot/bootx64.efi" !in normalized) {
             return Readiness.Blocked("The file manifest does not contain EFI/BOOT/BOOTX64.EFI.")
         }
@@ -53,7 +55,7 @@ object LinuxInstallerWorkflow {
             is LinuxFileCopyPlanner.Result.Rejected -> Readiness.Blocked(result.reason)
             is LinuxFileCopyPlanner.Result.Ready -> Readiness.Ready(
                 result.plan,
-                "${profile.family.displayName} · x64 UEFI · FAT32 file-copy preflight passed. Bootloader/configuration reproduction and real-media boot testing are still required."
+                "\${profile.family.displayName} · x64 UEFI · FAT32 file-copy preflight passed. Bootloader/configuration reproduction and real-media boot testing are still required."
             )
         }
     }

@@ -48,9 +48,9 @@ object LinuxFileCopyPlanner {
         var payload = 0L
 
         for (source in sourceFiles) {
-            if (source.sizeBytes < 0L) return Result.Rejected("File size cannot be negative: ${source.path}")
+            if (source.sizeBytes < 0L) return Result.Rejected("File size cannot be negative: \${source.path}")
             val path = normalizePath(source.path)
-                ?: return Result.Rejected("Unsafe or unsupported Linux ISO path: ${source.path}")
+                ?: return Result.Rejected("Unsafe or unsupported Linux ISO path: \${source.path}")
             val key = path.lowercase(Locale.ROOT)
             if (!seen.add(key)) {
                 return Result.Rejected("FAT32 cannot represent case-insensitive duplicate paths safely: $path")
@@ -96,8 +96,8 @@ object LinuxFileCopyPlanner {
     }
 
     internal fun normalizePath(raw: String): String? {
-        if (raw.isBlank() || raw.startsWith('/') || raw.startsWith('\\\\')) return null
-        val normalized = raw.replace('\\\\', '/')
+        if (raw.isBlank() || raw.startsWith('/') || raw.startsWith('\\')) return null
+        val normalized = raw.replace('\\', '/')
         if (normalized.startsWith("//") || Regex("^[A-Za-z]:").containsMatchIn(normalized)) return null
         val segments = normalized.split('/')
         if (segments.any { segment ->
