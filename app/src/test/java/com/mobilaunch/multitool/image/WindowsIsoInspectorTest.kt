@@ -21,6 +21,7 @@ class WindowsIsoInspectorTest {
                 assertTrue(report.valid)
                 assertTrue(report.summary.contains("Windows installation media"))
                 assertTrue(report.summary.contains("EFI"))
+                assertEquals(WindowsIsoArchitectureDetector.Architecture.X64, report.windowsArchitecture)
             }
         } finally { Files.deleteIfExists(file) }
     }
