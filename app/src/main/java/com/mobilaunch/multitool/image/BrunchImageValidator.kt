@@ -36,9 +36,11 @@ object BrunchImageValidator {
         // A valid GPT can still describe overlapping partitions. Refuse to classify
         // such a layout as Brunch even when all expected labels and type GUIDs exist.
         val orderedPartitions = report.partitions.sortedBy { it.firstLba }
-        if (orderedPartitions.zipWithNext().any { (left, right) ->
-                right.firstLba <= left.lastLba
-            }) return report
+        var furthestPartitionEnd = Long.MIN_VALUE
+        for (partition in orderedPartitions) {
+            if (partition.firstLba <= furthestPartitionEnd) return report
+            furthestPartitionEnd = maxOf(furthestPartitionEnd, partition.lastLba)
+        }
 
         val byName = groupedByName.mapValues { (_, partitions) -> partitions.single() }
         val efi = byName["EFI-SYSTEM"]
