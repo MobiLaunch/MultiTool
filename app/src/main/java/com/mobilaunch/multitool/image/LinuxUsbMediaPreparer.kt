@@ -19,6 +19,7 @@ object LinuxUsbMediaPreparer {
         val allocation: Fat32FileAllocation.Allocation,
         val directories: Fat32DirectoryTreePlanner.Plan,
         val warnings: List<String>,
+        val efiBootInventory: LinuxEfiBootChainAuditor.Inventory,
         private val sourceCatalog: Iso9660FileCatalog
     ) {
         fun openSource(file: LinuxFileCopyPlanner.PlannedFile): InputStream {
@@ -55,6 +56,10 @@ object LinuxUsbMediaPreparer {
                 return Preparation.Rejected("The ISO must contain exactly one boot/grub/grub.cfg for the initial audited Linux path.")
             }
             val config = readConfiguration(catalog.open(grubConfigs.single().path), 1024 * 1024)
+            val efiInventory = when (val audit = LinuxEfiBootChainAuditor.inspect(sourceFiles)) {
+                is LinuxEfiBootChainAuditor.Result.Inspected -> audit.inventory
+                is LinuxEfiBootChainAuditor.Result.Rejected -> return Preparation.Rejected(audit.reason)
+            }
             val partitionPlan = when (val result = WindowsMediaPlanner.plan(
                 WindowsMediaPlanner.Request(
                     targetBytes = targetBytes,
@@ -87,9 +92,11 @@ object LinuxUsbMediaPreparer {
                     profile, readiness, partitionPlan, partitionTable, layout, metadataWrites,
                     allocation, directories,
                     partitionPlan.warnings + listOf(
-                        "Linux files are copied to a GPT/FAT32 UEFI partition. GRUB installation and boot-chain reproduction are not performed.",
+                        efiInventory.summary,
+                        "Linux files are copied to a GPT/FAT32 UEFI partition. EFI inventory is informational; runtime GRUB dependencies and distro-specific boot-chain reproduction are not verified.",
                         "A successful write verifies source and device data, not firmware bootability."
                     ),
+                    efiInventory,
                     catalog
                 )
             )

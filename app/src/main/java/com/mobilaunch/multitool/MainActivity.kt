@@ -390,8 +390,16 @@ class MainActivity : ComponentActivity() {
                             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Windows installer workflow", style = MaterialTheme.typography.titleLarge)
-                                Text("Choose the intended Windows setup profile, then select and inspect an official Windows ISO below. MultiTool currently writes verified x64 UEFI/GPT/FAT32 media.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (imageInspection?.format == "Linux ISO") "Linux installer media" else "Windows installer workflow", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    if (imageInspection?.format == "Linux ISO") {
+                                        "Linux media is inspected independently of its filename. Hybrid-compatible images use the raw path; supported non-hybrid x64 UEFI images use verified GPT/FAT32 file-copy media. EFI/GRUB boot-chain reproduction and real boot validation are still in progress."
+                                    } else {
+                                        "Choose the intended Windows setup profile, then select and inspect an official Windows ISO below. MultiTool currently writes verified x64 UEFI/GPT/FAT32 media."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Text("Windows release", style = MaterialTheme.typography.titleSmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { windowsRelease = WindowsInstallerWorkflow.Release.WINDOWS_11 }) {
@@ -1129,10 +1137,12 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             } else if (partitionedLinux) {
-                                                val descriptor = contentResolver.openFileDescriptor(uri, "r")
-                                                    ?: error("Could not reopen the Linux ISO for random-access streaming.")
-                                                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { source ->
-                                                    val catalog = Iso9660FileCatalog.inspect(source.channel, size)
+                                                val linuxSource = stagedRawImage?.let { FileInputStream(it) }
+                                                    ?: (contentResolver.openFileDescriptor(uri, "r")?.let {
+                                                        ParcelFileDescriptor.AutoCloseInputStream(it)
+                                                    } ?: error("Could not reopen the Linux ISO for random-access streaming."))
+                                                linuxSource.use { source ->
+                                                    val catalog = Iso9660FileCatalog.inspect(source.channel, effectiveImageSize)
                                                     val prepared = when (val result = LinuxUsbMediaPreparer.prepare(
                                                         catalog, writer.capacity.bytes, writer.capacity.blockSize
                                                     )) {
@@ -1141,7 +1151,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     runOnUiThread {
                                                         status = "Linux preflight passed · " + prepared.profile.family.displayName +
-                                                            " · x64 UEFI · preparing FAT32 payload…"
+                                                            " · x64 UEFI · " + prepared.efiBootInventory.summary + " · preparing FAT32 payload…"
                                                     }
                                                     val result = writer.writeLinuxIsoMedia(
                                                         prepared,
