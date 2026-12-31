@@ -32,6 +32,10 @@ jobs:
         run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Build Android instrumentation APK
+        run: gradle assembleDebugAndroidTest
+      - name: Stop Gradle daemons before emulator boot
+        run: gradle --stop
       - name: Android native WIM JNI instrumentation
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -40,9 +44,9 @@ jobs:
           api-level: 36
           arch: x86_64
           profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
+          cores: 4
+          ram-size: 3072M
+          heap-size: 768M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           pre-emulator-launch-script: adb start-server
           disable-animations: true
