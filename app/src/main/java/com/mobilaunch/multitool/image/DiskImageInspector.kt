@@ -21,7 +21,8 @@ object DiskImageInspector {
         detectNonRawFormat(bytes, imageSize)?.let { return it }
         val hasMbr = (bytes[510].toInt() and 255) == 0x55 && (bytes[511].toInt() and 255) == 0xaa
         if (!hasMbr) return Report("Unknown", false, "No recognized partition table or disk-image signature was found.", emptyList(), listOf("The image format is unknown. It may still be a raw image, but its bootability could not be verified."))
-        val protective = (0 until 4).any { (bytes[446 + it * 16 + 4].toInt() and 255) == 0xee }
+        val protectiveEntries = (0 until 4).filter { (bytes[446 + it * 16 + 4].toInt() and 255) == 0xee }
+        val protective = protectiveEntries.isNotEmpty()
         if (bytes.size < SECTOR * 2 || String(bytes, SECTOR, 8, Charsets.US_ASCII) != "EFI PART") {
             if (protective) return Report("MBR", false, "Protective MBR found, but the primary GPT header is missing.", emptyList(),
                 listOf("This image appears to be GPT but its primary header could not be read."))
@@ -30,6 +31,7 @@ object DiskImageInspector {
         val h = ByteBuffer.wrap(bytes, SECTOR, SECTOR).slice().order(ByteOrder.LITTLE_ENDIAN)
         val headerSize = h.getInt(12)
         if (headerSize !in 92..SECTOR) return invalid("GPT header size is invalid.")
+        if (h.getInt(20) != 0) return invalid("GPT header reserved field is non-zero.")
         val expectedHeaderCrc = h.getInt(16).toLong() and 0xffffffffL
         val header = bytes.copyOfRange(SECTOR, SECTOR + headerSize)
         for (i in 16..19) header[i] = 0
@@ -42,6 +44,15 @@ object DiskImageInspector {
         val entrySize = h.getInt(84)
         val expectedEntriesCrc = h.getInt(88).toLong() and 0xffffffffL
         if (h.getLong(24) != 1L || backupLba < 1L || firstUsable < 2L || lastUsable < firstUsable) return invalid("GPT LBA bounds are invalid.")
+        if (guid(bytes, SECTOR + 56) == "00000000-0000-0000-0000-000000000000") return invalid("GPT disk GUID must not be zero.")
+        if (protectiveEntries.size != 1) return invalid("GPT requires exactly one protective MBR entry.")
+        val protectiveOffset = 446 + protectiveEntries.single() * 16
+        val protectiveStart = leUnsignedInt(bytes, protectiveOffset + 8)
+        val protectiveLength = leUnsignedInt(bytes, protectiveOffset + 12)
+        val expectedProtectiveLength = minOf(imageSize / SECTOR - 1L, 0xffff_ffffL)
+        if (protectiveStart != 1L || protectiveLength != expectedProtectiveLength) {
+            return invalid("Protective MBR start or size does not match the GPT disk bounds.")
+        }
         if (count !in 1..4096 || entrySize !in 128..4096 || entrySize % 8 != 0) return invalid("GPT partition-entry dimensions are invalid.")
         if (entriesLba < 2L) return invalid("GPT entry array overlaps the primary header.")
         val length = count.toLong() * entrySize.toLong()
@@ -59,11 +70,16 @@ object DiskImageInspector {
         val entries = bytes.copyOfRange(start.toInt(), (start + length).toInt())
         if (crc(entries) != expectedEntriesCrc) return invalid("GPT partition-entry array CRC32 does not match.")
         val partitions = mutableListOf<Partition>()
+        val uniquePartitionGuids = mutableSetOf<String>()
         for (i in 0 until count) {
             val off = i * entrySize
             val typeGuid = guid(entries, off)
             if (typeGuid == "00000000-0000-0000-0000-000000000000") continue
             val e = ByteBuffer.wrap(entries, off, entrySize).slice().order(ByteOrder.LITTLE_ENDIAN)
+            val uniqueGuid = guid(entries, off + 16)
+            if (uniqueGuid == "00000000-0000-0000-0000-000000000000") return invalid("Partition " + (i + 1) + " has a zero unique GUID.")
+            if (!uniquePartitionGuids.add(uniqueGuid)) return invalid("GPT partition unique GUIDs must not be duplicated.")
+            if (e.getInt(20) != 0) return invalid("Partition " + (i + 1) + " has a non-zero reserved field.")
             val first = e.getLong(32)
             val last = e.getLong(40)
             if (first < firstUsable || last < first || last > lastUsable) return invalid("Partition " + (i + 1) + " has invalid LBA bounds.")
@@ -256,6 +272,9 @@ object DiskImageInspector {
         return out.toByteArray()
     }
     private fun crc(data: ByteArray) = CRC32().apply { update(data) }.value
+    private fun leUnsignedInt(data: ByteArray, offset: Int): Long =
+        ByteBuffer.wrap(data, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+
     private fun guid(data: ByteArray, offset: Int): String {
         val b = ByteBuffer.wrap(data, offset, 16).slice().order(ByteOrder.LITTLE_ENDIAN)
         return String.format(Locale.ROOT, "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",

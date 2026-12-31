@@ -101,6 +101,37 @@ class DiskImageInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun rejectsDuplicateGptPartitionUniqueGuids() {
+        val image = makeGpt()
+        System.arraycopy(image, 1024 + 16, image, 1024 + 128 + 16, 16)
+        refreshEntryArrayCrc(image)
+        refreshHeaderCrc(image, 512)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("unique GUIDs"))
+    }
+
+    @Test fun rejectsNonZeroGptHeaderAndEntryReservedFields() {
+        val headerImage = makeGpt()
+        ByteBuffer.wrap(headerImage).order(ByteOrder.LITTLE_ENDIAN).putInt(512 + 20, 1)
+        refreshHeaderCrc(headerImage, 512)
+        assertTrue(DiskImageInspector.inspect(ByteArrayInputStream(headerImage), headerImage.size.toLong()).summary.contains("reserved field"))
+
+        val entryImage = makeGpt()
+        ByteBuffer.wrap(entryImage).order(ByteOrder.LITTLE_ENDIAN).putInt(1024 + 20, 1)
+        refreshEntryArrayCrc(entryImage)
+        refreshHeaderCrc(entryImage, 512)
+        assertTrue(DiskImageInspector.inspect(ByteArrayInputStream(entryImage), entryImage.size.toLong()).summary.contains("reserved field"))
+    }
+
+    @Test fun rejectsProtectiveMbrWithIncorrectBounds() {
+        val image = makeGpt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(454, 2)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("Protective MBR"))
+    }
+
     @Test fun rejectsOverflowingGptEntryArrayLba() {
         val image = makeGpt()
         ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putLong(512 + 72, Long.MAX_VALUE)
@@ -263,10 +294,13 @@ class DiskImageInspectorTest {
         image[510] = 0x55
         image[511] = 0xaa.toByte()
         image[450] = 0xee.toByte()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(454, 1).putInt(458, 99)
         val entries = ByteArray(128 * 4)
         putGuid(entries, 0, "c12a7328-f81f-11d2-ba4b-00a0c93ec93b")
+        putGuid(entries, 16, "10000000-0000-4000-8000-000000000001")
         putBounds(entries, 0, 40, 80)
         putGuid(entries, 128, "fe3a2a5d-4f32-41a7-b725-accc3285a309")
+        putGuid(entries, 144, "10000000-0000-4000-8000-000000000002")
         putBounds(entries, 128, 81, 90)
         System.arraycopy(entries, 0, image, 1024, entries.size)
         val h = ByteBuffer.wrap(image, 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
