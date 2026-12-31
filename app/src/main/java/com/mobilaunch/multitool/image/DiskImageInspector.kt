@@ -31,6 +31,7 @@ object DiskImageInspector {
         val headerSize = h.getInt(12)
         if (headerSize !in 92..SECTOR) return invalid("GPT header size is invalid.")
         val expectedHeaderCrc = h.getInt(16).toLong() and 0xffffffffL
+        if (h.getInt(20) != 0) return invalid("GPT header reserved field is non-zero.")
         val header = bytes.copyOfRange(SECTOR, SECTOR + headerSize)
         for (i in 16..19) header[i] = 0
         if (crc(header) != expectedHeaderCrc) return invalid("GPT header CRC32 does not match.")
@@ -59,10 +60,16 @@ object DiskImageInspector {
         val entries = bytes.copyOfRange(start.toInt(), (start + length).toInt())
         if (crc(entries) != expectedEntriesCrc) return invalid("GPT partition-entry array CRC32 does not match.")
         val partitions = mutableListOf<Partition>()
+        val uniqueGuids = mutableSetOf<String>()
         for (i in 0 until count) {
             val off = i * entrySize
             val typeGuid = guid(entries, off)
             if (typeGuid == "00000000-0000-0000-0000-000000000000") continue
+            val uniqueGuid = guid(entries, off + 16)
+            if (uniqueGuid == "00000000-0000-0000-0000-000000000000") {
+                return invalid("Partition " + (i + 1) + " has a zero unique partition GUID.")
+            }
+            if (!uniqueGuids.add(uniqueGuid)) return invalid("GPT partition unique GUIDs are not unique.")
             val e = ByteBuffer.wrap(entries, off, entrySize).slice().order(ByteOrder.LITTLE_ENDIAN)
             val first = e.getLong(32)
             val last = e.getLong(40)
@@ -132,6 +139,7 @@ object DiskImageInspector {
         val backupHeaderSize = b.getInt(12)
         if (backupHeaderSize !in 92..SECTOR) return invalid("Backup GPT header size is invalid.")
         val expectedHeaderCrc = b.getInt(16).toLong() and 0xffffffffL
+        if (b.getInt(20) != 0) return invalid("Backup GPT header reserved field is non-zero.")
         val backupHeaderForCrc = backupHeader.copyOfRange(0, backupHeaderSize)
         for (i in 16..19) backupHeaderForCrc[i] = 0
         if (crc(backupHeaderForCrc) != expectedHeaderCrc) return invalid("Backup GPT header CRC32 does not match.")

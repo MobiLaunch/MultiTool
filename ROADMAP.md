@@ -311,4 +311,5 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Reject overlapping GPT partition extents after validating each entry against the usable-LBA range; entries are ordered by starting LBA for the overlap check.
 - [x] Reject overlapping primary MBR partition extents instead of reporting a structurally conflicting layout as valid.
 - [x] Add regression tests with valid GPT checksums and overlapping GPT/MBR entries, so the tests exercise semantic extent validation rather than checksum rejection.
-- [ ] Add deeper GPT metadata checks (unique partition GUIDs, reserved fields, and protective-MBR consistency) with real-world fixtures before tightening compatibility further.
+- [x] Reject zero or duplicate GPT unique partition GUIDs and non-zero primary or backup GPT header reserved fields, with valid-checksum regression tests. (GPT partition entries have no reserved field; their bytes at offset 20 are part of the unique partition GUID.)
+- [ ] Validate protective-MBR consistency (exactly one correctly bounded 0xEE entry) against real-world hybrid and recovery fixtures.

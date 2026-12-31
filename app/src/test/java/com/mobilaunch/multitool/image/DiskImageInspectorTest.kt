@@ -101,6 +101,25 @@ class DiskImageInspectorTest {
         } finally { Files.deleteIfExists(file) }
     }
 
+    @Test fun rejectsDuplicateGptUniquePartitionGuids() {
+        val image = makeGpt()
+        System.arraycopy(image, 1024 + 16, image, 1024 + 128 + 16, 16)
+        refreshEntryArrayCrc(image)
+        refreshHeaderCrc(image, 512)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("unique GUIDs"))
+    }
+
+    @Test fun rejectsNonZeroGptHeaderReservedFieldEvenWithValidChecksum() {
+        val image = makeGpt()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(512 + 20, 1)
+        refreshHeaderCrc(image, 512)
+        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
+        assertFalse(report.valid)
+        assertTrue(report.summary.contains("header reserved field"))
+    }
+
     @Test fun rejectsOverflowingGptEntryArrayLba() {
         val image = makeGpt()
         ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putLong(512 + 72, Long.MAX_VALUE)
@@ -112,7 +131,7 @@ class DiskImageInspectorTest {
 
     @Test fun rejectsCorruptHeaderChecksum() {
         val image = makeGpt()
-        image[512 + 20] = (image[512 + 20].toInt() xor 1).toByte()
+        image[512 + 24] = (image[512 + 24].toInt() xor 1).toByte()
         val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
         assertFalse(report.valid)
         assertTrue(report.summary.contains("CRC32"))
@@ -136,7 +155,7 @@ class DiskImageInspectorTest {
 
     @Test fun rejectsCorruptBackupGptHeader() {
         val image = makeGptWithBackup()
-        image[99 * 512 + 20] = (image[99 * 512 + 20].toInt() xor 1).toByte()
+        image[99 * 512 + 24] = (image[99 * 512 + 24].toInt() xor 1).toByte()
         val file = Files.createTempFile("multitool-gpt-bad-header", ".img")
         try {
             Files.write(file, image)
@@ -265,8 +284,10 @@ class DiskImageInspectorTest {
         image[450] = 0xee.toByte()
         val entries = ByteArray(128 * 4)
         putGuid(entries, 0, "c12a7328-f81f-11d2-ba4b-00a0c93ec93b")
+        putGuid(entries, 16, "20000000-0000-4000-8000-000000000001")
         putBounds(entries, 0, 40, 80)
         putGuid(entries, 128, "fe3a2a5d-4f32-41a7-b725-accc3285a309")
+        putGuid(entries, 128 + 16, "20000000-0000-4000-8000-000000000002")
         putBounds(entries, 128, 81, 90)
         System.arraycopy(entries, 0, image, 1024, entries.size)
         val h = ByteBuffer.wrap(image, 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
