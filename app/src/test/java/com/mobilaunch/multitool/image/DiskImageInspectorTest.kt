@@ -80,8 +80,9 @@ class DiskImageInspectorTest {
             Files.write(file, image)
             FileChannel.open(file, StandardOpenOption.READ).use { channel ->
                 val report = DiskImageInspector.inspect(channel, image.size.toLong())
-                assertTrue(report.valid)
+                assertFalse(report.valid)
                 assertEquals("GPT", report.format)
+                assertTrue(report.summary.contains("overlap"))
                 assertEquals(null, report.rawUsbCompatible)
             }
         } finally { Files.deleteIfExists(file) }
