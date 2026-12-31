@@ -34,6 +34,16 @@ data class ChromeOsCatalogSnapshot(
     val refreshError: String? = null
 )
 
+/** A Chromebook recovery image is safe to offer only when its board codename is known to match. */
+enum class ChromeOsBoardMatch { MATCH, MISMATCH, UNKNOWN }
+
+fun assessChromeOsBoardMatch(targetBoard: String, recoveryBoard: String): ChromeOsBoardMatch {
+    val target = targetBoard.trim().lowercase(Locale.US)
+    val recovery = recoveryBoard.trim().lowercase(Locale.US)
+    if (target.isBlank() || recovery.isBlank()) return ChromeOsBoardMatch.UNKNOWN
+    return if (target == recovery) ChromeOsBoardMatch.MATCH else ChromeOsBoardMatch.MISMATCH
+}
+
 object ChromeOsRecoveryCatalog {
     private const val CHROMEOS_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/recovery2.json"
     private const val FLEX_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/cloudready_recovery2.json"
