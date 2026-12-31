@@ -1,0 +1,20 @@
+--- a/src/reference.c
++++ b/src/reference.c
+@@
+ static int
+ reference_resource_glob(struct reference_info *info,
+ 			const tchar *refglob, int open_flags)
+ {
++#if defined(__ANDROID__)
++	/* glob()/globfree() were added to Android's libc in API 28.
++	 * MultiTool still supports API 26, so treat reference patterns as
++	 * literal paths on Android rather than importing unavailable symbols.
++	 */
++	return reference_resource_path(info, refglob, open_flags);
++#else
+ 	int ret;
+ 	glob_t globbuf;
+@@
+ 	return ret;
++#endif
+ }

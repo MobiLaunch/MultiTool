@@ -29,7 +29,7 @@ ExternalProject_Add(wimlib_external
     CONFIGURE_COMMAND ""
     BUILD_COMMAND ${CMAKE_COMMAND} -E env
         "CC=${WIMLIB_CC_WRAPPER}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=${CMAKE_C_FLAGS} -O2 -fPIC" "LDFLAGS=-fuse-ld=lld"
-        sh "${CMAKE_CURRENT_LIST_DIR}/build_wimlib.sh" "<SOURCE_DIR>" "${WIMLIB_OUTPUT_DIR}" "${WIMLIB_HOST}"
+        sh "${CMAKE_CURRENT_LIST_DIR}/build_wimlib.sh" "<SOURCE_DIR>" "${WIMLIB_OUTPUT_DIR}" "${WIMLIB_HOST}" "${CMAKE_CURRENT_LIST_DIR}/android-wimlib-api26.patch"
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS "${WIMLIB_OUTPUT_DIR}/libwim.so"
     LOG_DOWNLOAD ON

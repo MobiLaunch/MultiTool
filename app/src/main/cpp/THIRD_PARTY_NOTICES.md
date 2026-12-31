@@ -12,4 +12,4 @@ The Android build disables NTFS-3G and FUSE support and links only libwim. The u
 
 Upstream: https://github.com/ebiggers/wimlib
 
-MultiTool does not build or link wimlib-imagex, NTFS-3G, or FUSE integrations.
+MultiTool does not build or link wimlib-imagex, NTFS-3G, or FUSE integrations. Its Android API 26 compatibility patch treats reference-resource glob patterns as literal paths because bionic only added glob()/globfree() in API 28; this does not affect the split operation used by MultiTool.
