@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -35,7 +36,7 @@ class ChromeOsRecoveryZipSafetyTest {
     }
 
     @Test fun extractsExactRootCatalogEntryAndReturnsUniqueFile() {
-        val directory = kotlin.io.path.createTempDirectory("recovery-zip-safe").toFile()
+        val directory = Files.createTempDirectory("recovery-zip-safe").toFile()
         val payload = "verified recovery image".toByteArray()
         val archive = zip(directory, listOf("recovery.bin" to payload))
         try {
