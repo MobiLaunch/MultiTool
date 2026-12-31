@@ -43,4 +43,40 @@ class WindowsInstallerWorkflowTest {
         assertTrue(result is WindowsInstallerWorkflow.Readiness.Blocked)
         assertTrue((result as WindowsInstallerWorkflow.Readiness.Blocked).reason.contains("NTFS"))
     }
+    @Test fun blocksX64ProfileWhenIsoOnlyContainsArm64Loader() {
+        val result = WindowsInstallerWorkflow.evaluate(
+            WindowsInstallerWorkflow.Selection(),
+            WindowsIsoArchitectureDetector.Architecture.ARM64
+        )
+        assertTrue(result is WindowsInstallerWorkflow.Readiness.Blocked)
+        assertTrue((result as WindowsInstallerWorkflow.Readiness.Blocked).reason.contains("ARM64"))
+    }
+
+    @Test fun blocksMultiArchitectureIsoUntilSetupPayloadIsInspected() {
+        val result = WindowsInstallerWorkflow.evaluate(
+            WindowsInstallerWorkflow.Selection(),
+            WindowsIsoArchitectureDetector.Architecture.MULTI_ARCH
+        )
+        assertTrue(result is WindowsInstallerWorkflow.Readiness.Blocked)
+        assertTrue((result as WindowsInstallerWorkflow.Readiness.Blocked).reason.contains("both x64 and ARM64"))
+    }
+
+    @Test fun blocksUnknownIsoArchitectureInsteadOfGuessingFromFilename() {
+        val result = WindowsInstallerWorkflow.evaluate(
+            WindowsInstallerWorkflow.Selection(),
+            WindowsIsoArchitectureDetector.Architecture.UNKNOWN
+        )
+        assertTrue(result is WindowsInstallerWorkflow.Readiness.Blocked)
+        assertTrue((result as WindowsInstallerWorkflow.Readiness.Blocked).reason.contains("could not be verified"))
+    }
+
+    @Test fun permitsX64ProfileWhenIsoHasX64UefiLoader() {
+        val result = WindowsInstallerWorkflow.evaluate(
+            WindowsInstallerWorkflow.Selection(),
+            WindowsIsoArchitectureDetector.Architecture.X64
+        )
+        assertTrue(result is WindowsInstallerWorkflow.Readiness.Ready)
+        assertTrue((result as WindowsInstallerWorkflow.Readiness.Ready).summary.contains("x64 UEFI loader"))
+    }
+
 }
