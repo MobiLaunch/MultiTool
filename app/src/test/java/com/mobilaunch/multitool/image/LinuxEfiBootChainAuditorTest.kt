@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinuxEfiBootChainAuditorTest {
-    private fun pe32PlusWithCertificate(fileSize: Int): ByteArray {
-        val bytes = ByteArray(fileSize)
+    private fun pe32Plus(machine: Int = 0x8664, withCertificate: Boolean = true): ByteArray {
+        val bytes = ByteArray(512)
         fun put16(offset: Int, value: Int) {
             bytes[offset] = value.toByte()
             bytes[offset + 1] = (value ushr 8).toByte()
@@ -17,28 +17,25 @@ class LinuxEfiBootChainAuditorTest {
         bytes[1] = 'Z'.code.toByte()
         put32(0x3c, 0x80)
         put32(0x80, 0x00004550L)
+        put16(0x84, machine)
         put16(0x80 + 20, 240)
         put16(0x80 + 24, 0x20b)
         put32(0x80 + 24 + 108, 16)
-        put32(0x80 + 24 + 112 + 4 * 8, 0x180)
-        put32(0x80 + 24 + 112 + 4 * 8 + 4, 0x40)
+        if (withCertificate) {
+            put32(0x80 + 24 + 112 + 4 * 8, 0x180)
+            put32(0x80 + 24 + 112 + 4 * 8 + 4, 0x40)
+        }
         return bytes
     }
 
     @Test fun inventoriesEfiGrubAndShimAssetsWithoutClaimingRuntimeClosure() {
         val files = listOf(
-            "EFI/BOOT/BOOTX64.EFI",
-            "EFI/BOOT/grubx64.efi",
-            "EFI/ubuntu/shimx64.efi",
-            "EFI/ubuntu/mmx64.efi",
-            "boot/grub/grub.cfg",
-            "boot/grub/grubenv",
-            "boot/grub/x86_64-efi/normal.mod",
-            "boot/grub/x86_64-efi/linux.mod",
-            "boot/grub/fonts/unicode.pf2",
-            "boot/grub/locale/en.mo"
+            "EFI/BOOT/BOOTX64.EFI", "EFI/BOOT/grubx64.efi",
+            "EFI/ubuntu/shimx64.efi", "EFI/ubuntu/mmx64.efi",
+            "boot/grub/grub.cfg", "boot/grub/grubenv",
+            "boot/grub/x86_64-efi/normal.mod", "boot/grub/x86_64-efi/linux.mod",
+            "boot/grub/fonts/unicode.pf2", "boot/grub/locale/en.mo"
         ).map { LinuxFileCopyPlanner.SourceFile(it, 128L) }
-
         val result = LinuxEfiBootChainAuditor.inspect(files)
         assertTrue(result is LinuxEfiBootChainAuditor.Result.Inspected)
         val inventory = (result as LinuxEfiBootChainAuditor.Result.Inspected).inventory
@@ -53,20 +50,20 @@ class LinuxEfiBootChainAuditorTest {
         assertTrue(inventory.unresolvedRuntimeDependencies)
     }
 
-    @Test fun reportsPeCertificateTablePresenceWithoutClaimingTrust() {
+    @Test fun inventoriesCertificateTableAndArchitectureSeparatelyFromTrust() {
         val files = listOf(
             LinuxFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 512L),
             LinuxFileCopyPlanner.SourceFile("EFI/ubuntu/shimx64.efi", 512L)
         )
-        val pe = pe32PlusWithCertificate(512)
-        val result = LinuxEfiBootChainAuditor.inspect(
-            files,
-            mapOf("EFI/BOOT/BOOTX64.EFI" to LinuxEfiPeCoffInspector.inspect(pe, 512L))
-        )
+        val result = LinuxEfiBootChainAuditor.inspect(files, mapOf(
+            "EFI/BOOT/BOOTX64.EFI" to LinuxEfiPeCoffInspector.inspect(pe32Plus(), 512L),
+            "EFI/ubuntu/shimx64.efi" to LinuxEfiPeCoffInspector.inspect(pe32Plus(0xaa64, false), 512L)
+        ))
         assertTrue(result is LinuxEfiBootChainAuditor.Result.Inspected)
         val inventory = (result as LinuxEfiBootChainAuditor.Result.Inspected).inventory
         assertEquals(listOf("EFI/BOOT/BOOTX64.EFI"), inventory.authenticodeCertificateTables)
-        assertEquals(listOf("EFI/ubuntu/shimx64.efi"), inventory.unparsedEfiExecutables)
+        assertEquals(listOf("EFI/ubuntu/shimx64.efi"), inventory.unsignedEfiExecutables)
+        assertEquals(listOf("EFI/ubuntu/shimx64.efi (ARM64)"), inventory.nonX64EfiExecutables)
         assertTrue(inventory.unresolvedRuntimeDependencies)
     }
 

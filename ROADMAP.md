@@ -334,6 +334,7 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Surface the dependency audit summary or exact unresolved reason in Linux preparation warnings; this remains diagnostic and does not certify embedded GRUB module closure or firmware handoff.
 - [x] Fail the audit explicitly when the ISO has more than 31 additional GRUB config candidates, instead of silently truncating the candidate set; cover the bounded-scan rejection with a regression test.
 - [x] Parse bounded PE32/PE32+ EFI headers and report whether an Authenticode certificate-table entry is structurally present, absent, malformed, or unparsed; this is inventory only and does not validate signatures, trust, revocation, or shim-to-GRUB policy.
+- [x] Read the COFF machine field and report x64, ARM64, x86, or other EFI executable architecture independently of the filename; flag non-x64 architecture evidence without treating certificate presence as trust or enabling bootability.
 - [ ] Add cryptographic signature verification, signed shim/GRUB pairing and embedded-module analysis from real distro fixtures; keep bootability disabled until a generated media layout is VM-boot-tested.
 
 ## Linux EFI/GRUB boot-chain inventory
