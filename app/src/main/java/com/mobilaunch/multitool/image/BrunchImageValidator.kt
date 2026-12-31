@@ -20,7 +20,27 @@ object BrunchImageValidator {
             report.warnings.any { it.contains("Protective MBR", ignoreCase = true) }) {
             return report
         }
-        val byName = report.partitions.associateBy { it.name.trim().uppercase(Locale.ROOT) }
+        val requiredNames = buildList {
+            add("EFI-SYSTEM")
+            add("STATE")
+            listOf("A", "B", "C").forEach { slot ->
+                add("KERN-$slot")
+                add("ROOT-$slot")
+            }
+        }
+        val groupedByName = report.partitions.groupBy { it.name.trim().uppercase(Locale.ROOT) }
+        // Duplicate required labels make associateBy ambiguous and must never be
+        // treated as evidence of a complete, flashable Brunch layout.
+        if (requiredNames.any { groupedByName[it]?.size != 1 }) return report
+
+        // A valid GPT can still describe overlapping partitions. Refuse to classify
+        // such a layout as Brunch even when all expected labels and type GUIDs exist.
+        val orderedPartitions = report.partitions.sortedBy { it.firstLba }
+        if (orderedPartitions.zipWithNext().any { (left, right) ->
+                right.firstLba <= left.lastLba
+            }) return report
+
+        val byName = groupedByName.mapValues { (_, partitions) -> partitions.single() }
         val efi = byName["EFI-SYSTEM"]
         val state = byName["STATE"]
         val hasEfi = efi?.typeGuid.equals(EFI_SYSTEM, ignoreCase = true)
