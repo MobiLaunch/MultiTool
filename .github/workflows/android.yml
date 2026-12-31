@@ -27,11 +27,23 @@ jobs:
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Real WIM split/rejoin smoke test
+        env:
+          MULTITOOL_WIM_FIXTURE_OUTPUT: app/build/wim-fixtures/install.wim
         run: bash scripts/test-wimlib-split.sh
       - name: Unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Android native WIM JNI instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb shell mkdir -p /sdcard/Android/data/com.mobilaunch.multitool.debug/files
+            adb push app/build/wim-fixtures/install.wim /sdcard/Android/data/com.mobilaunch.multitool.debug/files/install.wim
+            gradle connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: MultiTool-debug
