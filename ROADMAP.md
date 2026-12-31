@@ -90,6 +90,7 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [x] Export a checksummed framework bundle.
 - [x] Export a Linux build-kit ZIP containing recovery image, framework, manifest and a guarded helper that creates an image file.
 - [~] The app does **not** yet build a Brunch disk image itself or flash a completed Brunch image directly.
+- [x] Brunch image preflight now requires each expected EFI/STATE/KERN/ROOT label exactly once and rejects overlapping partition extents before classifying an image as raw-flash compatible; duplicate-label and overlap fixtures are covered by unit tests.
 - [ ] Decide and implement the supported build execution path: Android-compatible userspace builder where technically viable, or a reliable companion Linux build handoff with clear prerequisites.
 - [ ] Generate and validate the partitioned Brunch image, including ChromeOS/ROOTC/EFI layout and checksum manifest.
 - [ ] Add compatibility checks for supported Intel/AMD generations and recovery-board selection; keep unsupported hardware clearly blocked.
