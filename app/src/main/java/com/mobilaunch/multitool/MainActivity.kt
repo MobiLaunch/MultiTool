@@ -17,6 +17,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -277,16 +285,90 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Scaffold { padding ->
+            MaterialExpressiveTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFFB8C5FF),
+                    onPrimary = Color(0xFF18285C),
+                    primaryContainer = Color(0xFF33457D),
+                    onPrimaryContainer = Color(0xFFE0E5FF),
+                    secondary = Color(0xFFB8DCCF),
+                    onSecondary = Color(0xFF15372D),
+                    secondaryContainer = Color(0xFF254E42),
+                    onSecondaryContainer = Color(0xFFD4F8E9),
+                    tertiary = Color(0xFFFFB7A4),
+                    onTertiary = Color(0xFF5A1A0B),
+                    background = Color(0xFF0E111A),
+                    surface = Color(0xFF151A25),
+                    surfaceVariant = Color(0xFF282E3C),
+                    onSurface = Color(0xFFE2E5F0),
+                    onSurfaceVariant = Color(0xFFC2C7D6),
+                    error = Color(0xFFFFB4AB)
+                ),
+                motionScheme = MotionScheme.expressive()
+            ) {
+                Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                     Column(
-                        Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        Modifier.fillMaxSize()
+                            .padding(padding)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        Text("MultiTool", style = MaterialTheme.typography.headlineLarge)
-                        Text("Bootable media, built from Android.", style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(34.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) {
+                            Column(
+                                Modifier.padding(horizontal = 24.dp, vertical = 26.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        "MULTITOOL  /  ANDROID USB STUDIO",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                Text("Your pocket\nboot lab.", style = MaterialTheme.typography.headlineLarge)
+                                Text(
+                                    "Prepare, verify and write bootable media — without reaching for a desktop.",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text("IMAGE TOOLS", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text("USB VERIFY", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
 
-                        Card(Modifier.fillMaxWidth()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("1 · Select disk image", style = MaterialTheme.typography.titleLarge)
                                 Text(imageName, style = MaterialTheme.typography.bodyMedium)
@@ -337,7 +419,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        Card(Modifier.fillMaxWidth()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(if (flexCatalog) "ChromeOS Flex recovery catalog" else "ChromeOS recovery catalog", style = MaterialTheme.typography.titleLarge)
                                 Text(if (flexCatalog) "Browse Google's ChromeOS Flex installer images. Downloads are checked against the published size and SHA-1 before use." else "Browse official Chromebook recovery images by model, board, or manufacturer. Downloads are checked against Google's published size and SHA-1 before use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -396,7 +485,14 @@ class MainActivity : ComponentActivity() {
                                 if (recoveryImages.isNotEmpty() && filteredImages.isEmpty()) Text("No matching recovery images. Try a board codename or shorter model name.")
                             }
                         }
-                        Card(Modifier.fillMaxWidth()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("Brunch framework", style = MaterialTheme.typography.titleLarge)
                                 Text("Prepare the official Brunch framework and identify the recovery board that matches your PC. This downloads the framework archive only; image assembly is a separate Linux-based step.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -488,7 +584,14 @@ class MainActivity : ComponentActivity() {
                                 Text("Brunch requires a compatible x86-64 UEFI PC and a Linux environment for its installer. It is not compatible with ARM Android devices or virtual machines. Preparing the framework does not create a bootable image or write a USB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
-                        Card(Modifier.fillMaxWidth()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("2 · USB target", style = MaterialTheme.typography.titleLarge)
@@ -560,7 +663,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        Card(Modifier.fillMaxWidth()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("3 · Flash image", style = MaterialTheme.typography.titleLarge)
                                 Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -607,7 +717,7 @@ class MainActivity : ComponentActivity() {
                                     ) { Text("Share diagnostics") }
                                 }
                                 if (isWriting) {
-                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                    LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                                     Text((progress * 100).toInt().toString() + "%")
                                     val elapsedSeconds = ((SystemClock.elapsedRealtime() - operationStartedAtMs).coerceAtLeast(0L) / 1000L)
                                     Text("Elapsed " + (elapsedSeconds / 60L) + "m " + (elapsedSeconds % 60L) +
