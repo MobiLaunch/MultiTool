@@ -68,10 +68,16 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [~] Detect common Linux boot-file layouts and whether an ISO has a valid hybrid MBR. The conservative signature catalogue now distinguishes Ubuntu-family, Debian Live, Fedora-family, Arch Linux, openSUSE and SystemRescue; reports kernel/initrd/root-filesystem, UEFI x64/ARM64, legacy BIOS and boot-configuration evidence; and explicitly leaves bootability unconfirmed when signatures are incomplete. These are path-signature heuristics, not certification.
 - [x] Add deterministic tests for Ubuntu, Debian Live, Fedora, Arch, openSUSE and SystemRescue signatures; partial payloads; UEFI x64/ARM64 and legacy BIOS evidence; path normalization; and traversal rejection.
 - [x] Support direct raw writing for validated hybrid ISOs and clearly explain when it is the correct method.
-- [ ] Add a separate file-copy/partition workflow for selected non-hybrid distributions where the bootloader/layout can be reproduced reliably.
+- [~] Add a separate file-copy/partition workflow for selected non-hybrid distributions where the bootloader/layout can be reproduced reliably. Initial x64 UEFI/FAT32 manifest and readiness preflight is implemented: validates loader/config/payload evidence, safe destination paths, FAT32 per-file limits, case-insensitive collisions, directory conflicts, target capacity, and reserved space. It deliberately does not write media or claim bootability until bootloader/config reproduction is implemented and tested.
 - [ ] Cover UEFI and legacy BIOS boot files, persistence only where the distribution supports a documented layout, and optional checksum verification.
 - [ ] Build a tested compatibility catalogue (major distributions, rescue tools, architecture, boot mode, raw-vs-extracted method).
 - [ ] Test representative Ubuntu/Debian/Fedora/Arch and rescue images; do not label an untested ISO as bootable.
+
+### Linux non-hybrid file-copy preflight — current implementation
+
+- Added a Linux-specific FAT32 manifest planner with traversal/path checks, case-insensitive collision detection, file/directory conflict rejection, per-file FAT32 bounds, overflow-safe capacity accounting, and explicit metadata/safety reserves.
+- Added an x64 UEFI readiness gate that requires recognized distribution payload, boot configuration and fallback EFI loader evidence, and blocks legacy BIOS, ARM64, generic layouts, incomplete payloads, or a manifest missing its loader. This is preflight only; no non-hybrid USB writer is enabled yet.
+- Added deterministic planner and readiness regression tests.
 
 ### Linux compatibility expansion — current implementation
 
