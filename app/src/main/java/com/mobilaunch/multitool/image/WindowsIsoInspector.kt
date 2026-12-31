@@ -90,8 +90,8 @@ object WindowsIsoInspector {
         val installEsd = udfInstallEsd ?: isoInstallEsd
         val bootWim = files.keys.any { it.equals("SOURCES/BOOT.WIM", true) }
         val bootMgr = files.keys.any { it.equals("BOOTMGR", true) }
-        val efiBoot = files.keys.any { it.equals("EFI/BOOT/BOOTX64.EFI", true) ||
-            it.equals("EFI/BOOT/BOOTAA64.EFI", true) }
+        val bootArchitecture = WindowsIsoArchitectureDetector.detect(files.keys)
+        val efiBoot = bootArchitecture.hasX64Boot || bootArchitecture.hasArm64Boot
         val windowsSetup = bootWim && (installWim != null || installEsd != null) && (bootMgr || efiBoot)
         val payload = installWim ?: installEsd
         val hybridMbr = hasHybridMbr(channel, imageSize)
@@ -109,10 +109,22 @@ object WindowsIsoInspector {
             }
             if (!efiBoot) warnings += "A standard x64/ARM64 EFI boot file was not found in the inspected ISO directory tree."
             if (!bootMgr) warnings += "BOOTMGR was not found in the inspected ISO directory tree."
+            if (!bootArchitecture.hasX64Boot && !bootArchitecture.hasArm64Boot) {
+                warnings += "Neither standard EFI/BOOT/BOOTX64.EFI nor EFI/BOOT/BOOTAA64.EFI was found; architecture-specific UEFI boot support is unconfirmed."
+            }
+            if (bootArchitecture.hasX64Boot && bootArchitecture.hasArm64Boot) {
+                warnings += "Both x64 and ARM64 EFI fallback loaders were found. Treat this as multi-architecture media and verify setup payload compatibility before writing."
+            }
+            val architectureText = when {
+                bootArchitecture.hasX64Boot && bootArchitecture.hasArm64Boot -> "x64 + ARM64 EFI loaders"
+                bootArchitecture.hasX64Boot -> "x64 EFI loader"
+                bootArchitecture.hasArm64Boot -> "ARM64 EFI loader"
+                else -> "EFI architecture unknown"
+            }
             val sizeText = payload?.let { " · install payload " + formatBytes(it) } ?: ""
             return DiskImageInspector.Report(
                 "Windows ISO", true,
-                "Windows installation media detected · El Torito $platformName · " +
+                "Windows installation media detected · $architectureText · El Torito $platformName · " +
                     (if (hybridMbr) "hybrid MBR present" else "non-hybrid ISO") +
                     " · volume '$volume'$sizeText.",
                 emptyList(), warnings
