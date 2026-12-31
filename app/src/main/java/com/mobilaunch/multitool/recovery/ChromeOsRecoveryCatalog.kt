@@ -26,14 +26,111 @@ data class ChromeOsRecoveryImage(
     val sha1: String
 )
 
+data class ChromeOsCatalogSnapshot(
+    val images: List<ChromeOsRecoveryImage>,
+    val fetchedAtEpochMs: Long,
+    val fromCache: Boolean,
+    val stale: Boolean,
+    val refreshError: String? = null
+)
+
 object ChromeOsRecoveryCatalog {
     private const val CHROMEOS_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/recovery2.json"
     private const val FLEX_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/cloudready_recovery2.json"
+    private const val CACHE_SCHEMA_VERSION = 1
+    private const val MAX_CATALOG_BYTES = 32 * 1024 * 1024
+    private const val FRESH_CACHE_MS = 24L * 60L * 60L * 1000L
 
-    fun fetch(): List<ChromeOsRecoveryImage> = fetchCatalog(CHROMEOS_CATALOG_URL)
-    fun fetchFlex(): List<ChromeOsRecoveryImage> = fetchCatalog(FLEX_CATALOG_URL)
+    fun fetch(): List<ChromeOsRecoveryImage> = parseCatalog(downloadCatalogBytes(CHROMEOS_CATALOG_URL))
+    fun fetchFlex(): List<ChromeOsRecoveryImage> = parseCatalog(downloadCatalogBytes(FLEX_CATALOG_URL))
 
-    private fun fetchCatalog(catalogUrl: String): List<ChromeOsRecoveryImage> {
+    /**
+     * Returns a fresh cache immediately when possible. If refresh fails, a previously
+     * validated catalog remains usable offline and is clearly marked stale to the caller.
+     * The injected fetcher keeps cache behavior deterministic in JVM tests.
+     */
+    internal fun fetchCached(
+        cacheDir: File,
+        flex: Boolean,
+        forceRefresh: Boolean = false,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        fetchBytes: (String) -> ByteArray = ::downloadCatalogBytes
+    ): ChromeOsCatalogSnapshot {
+        val url = if (flex) FLEX_CATALOG_URL else CHROMEOS_CATALOG_URL
+        val cacheFile = File(cacheDir, if (flex) "chromeos-flex-catalog-v1.json" else "chromeos-recovery-catalog-v1.json")
+        val cached = readCache(cacheFile)
+        if (!forceRefresh && cached != null && isFresh(cached.fetchedAtEpochMs, nowEpochMs)) {
+            return cached.copy(fromCache = true, stale = false)
+        }
+
+        return try {
+            val bytes = fetchBytes(url)
+            require(bytes.isNotEmpty() && bytes.size <= MAX_CATALOG_BYTES) {
+                "Google recovery catalog is empty or unexpectedly large."
+            }
+            val images = parseCatalog(bytes)
+            require(images.isNotEmpty()) { "Google recovery catalog did not contain any valid recovery entries." }
+            val snapshot = ChromeOsCatalogSnapshot(images, nowEpochMs, fromCache = false, stale = false)
+            runCatching { writeCache(cacheFile, bytes, nowEpochMs) }
+            snapshot
+        } catch (failure: Exception) {
+            if (cached != null) {
+                cached.copy(
+                    fromCache = true,
+                    stale = true,
+                    refreshError = failure.message ?: failure.javaClass.simpleName
+                )
+            } else {
+                throw failure
+            }
+        }
+    }
+
+    private fun isFresh(fetchedAtEpochMs: Long, nowEpochMs: Long): Boolean {
+        val age = nowEpochMs - fetchedAtEpochMs
+        return fetchedAtEpochMs > 0L && age in 0L..FRESH_CACHE_MS
+    }
+
+    private fun readCache(file: File): ChromeOsCatalogSnapshot? {
+        return try {
+            if (!file.isFile || file.length() !in 1..MAX_CATALOG_BYTES.toLong()) return null
+            val envelope = JSONObject(file.readText(Charsets.UTF_8))
+            if (envelope.optInt("schemaVersion", -1) != CACHE_SCHEMA_VERSION) return null
+            val fetchedAt = envelope.optLong("fetchedAtEpochMs", 0L)
+            if (fetchedAt <= 0L) return null
+            val entries = envelope.optJSONArray("entries") ?: return null
+            val images = parseCatalog(entries)
+            if (images.isEmpty()) return null
+            ChromeOsCatalogSnapshot(images, fetchedAt, fromCache = true, stale = true)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeCache(file: File, bytes: ByteArray, fetchedAtEpochMs: Long) {
+        check(file.parentFile?.let { it.exists() || it.mkdirs() } == true) {
+            "Could not create recovery catalog cache directory."
+        }
+        val envelope = JSONObject()
+            .put("schemaVersion", CACHE_SCHEMA_VERSION)
+            .put("fetchedAtEpochMs", fetchedAtEpochMs)
+            .put("entries", JSONArray(String(bytes, Charsets.UTF_8)))
+        val temporary = File(file.parentFile, file.name + ".tmp")
+        try {
+            FileOutputStream(temporary).use { output ->
+                output.write(envelope.toString().toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            if (!temporary.renameTo(file)) {
+                file.delete()
+                check(temporary.renameTo(file)) { "Could not commit recovery catalog cache." }
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun downloadCatalogBytes(catalogUrl: String): ByteArray {
         val connection = (URL(catalogUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 30_000
@@ -44,7 +141,7 @@ object ChromeOsRecoveryCatalog {
             check(connection.responseCode == HttpURLConnection.HTTP_OK) {
                 "Google recovery catalog returned HTTP ${connection.responseCode}."
             }
-            val bytes = connection.inputStream.use { input ->
+            return connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
                 var total = 0
@@ -52,33 +149,45 @@ object ChromeOsRecoveryCatalog {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    require(total <= 32 * 1024 * 1024) { "Recovery catalog is unexpectedly large." }
+                    require(total <= MAX_CATALOG_BYTES) { "Recovery catalog is unexpectedly large." }
                     output.write(buffer, 0, count)
                 }
                 output.toByteArray()
             }
-            val root = JSONArray(String(bytes, Charsets.UTF_8))
-            return (0 until root.length()).mapNotNull { index ->
-                val item = root.optJSONObject(index) ?: return@mapNotNull null
-                val url = item.optString("url")
-                if (!url.startsWith("https://dl.google.com/")) return@mapNotNull null
-                ChromeOsRecoveryImage(
-                    name = item.optString("name", "Unknown Chromebook"),
-                    model = item.optString("model", item.optString("name", "Unknown model")),
-                    manufacturer = item.optString("manufacturer", ""),
-                    version = item.optString("version", ""),
-                    channel = item.optString("channel", ""),
-                    board = item.optString("boardname", ""),
-                    fileName = item.optString("file", ""),
-                    downloadUrl = url,
-                    zipSize = item.optLong("zipfilesize", -1L),
-                    imageSize = item.optLong("filesize", -1L),
-                    sha1 = item.optString("sha1", "").lowercase(Locale.US)
-                )
-            }.sortedWith(compareBy<ChromeOsRecoveryImage> { it.name.lowercase(Locale.US) }.thenByDescending { it.version })
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun parseCatalog(bytes: ByteArray): List<ChromeOsRecoveryImage> =
+        parseCatalog(JSONArray(String(bytes, Charsets.UTF_8)))
+
+    private fun parseCatalog(root: JSONArray): List<ChromeOsRecoveryImage> {
+        return (0 until root.length()).mapNotNull { index ->
+            val item = root.optJSONObject(index) ?: return@mapNotNull null
+            val url = item.optString("url")
+            if (!isAllowedDownloadUrl(url)) return@mapNotNull null
+            val fileName = item.optString("file", "")
+            val zipSize = item.optLong("zipfilesize", -1L)
+            val imageSize = item.optLong("filesize", -1L)
+            val sha1 = item.optString("sha1", "").lowercase(Locale.US)
+            if (fileName.isBlank() || zipSize < 0L || imageSize <= 0L || !sha1.matches(Regex("[a-f0-9]{40}"))) {
+                return@mapNotNull null
+            }
+            ChromeOsRecoveryImage(
+                name = item.optString("name", "Unknown Chromebook"),
+                model = item.optString("model", item.optString("name", "Unknown model")),
+                manufacturer = item.optString("manufacturer", ""),
+                version = item.optString("version", ""),
+                channel = item.optString("channel", ""),
+                board = item.optString("boardname", ""),
+                fileName = fileName,
+                downloadUrl = url,
+                zipSize = zipSize,
+                imageSize = imageSize,
+                sha1 = sha1
+            )
+        }.sortedWith(compareBy<ChromeOsRecoveryImage> { it.name.lowercase(Locale.US) }.thenByDescending { it.version })
     }
 
     fun downloadAndVerify(
@@ -114,6 +223,7 @@ object ChromeOsRecoveryCatalog {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
+                            if (expected > 0L) check(total <= expected) { "Downloaded archive exceeds Google's catalog size." }
                             output.write(buffer, 0, count)
                             onProgress(total, expected)
                         }
@@ -131,9 +241,8 @@ object ChromeOsRecoveryCatalog {
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val entryName = File(entry.name).name
-                    val exactMatch = image.fileName.isNotBlank() && entryName.equals(File(image.fileName).name, true)
-                    val isImage = !entry.isDirectory && (exactMatch || (image.fileName.isBlank() && entryName.endsWith(".bin", true)))
-                    if (isImage) {
+                    val exactMatch = entryName.equals(File(image.fileName).name, true)
+                    if (!entry.isDirectory && exactMatch) {
                         FileOutputStream(extracted).use { output ->
                             val buffer = ByteArray(1024 * 1024)
                             var extractedBytes = 0L
@@ -141,7 +250,7 @@ object ChromeOsRecoveryCatalog {
                                 val count = zip.read(buffer)
                                 if (count < 0) break
                                 extractedBytes += count
-                                if (image.imageSize > 0) check(extractedBytes <= image.imageSize) {
+                                check(extractedBytes <= image.imageSize) {
                                     "Archive image exceeds the expected catalog size."
                                 }
                                 output.write(buffer, 0, count)
@@ -154,25 +263,23 @@ object ChromeOsRecoveryCatalog {
                 }
             }
             check(foundImage && extracted.isFile && extracted.length() > 0) {
-                "The downloaded ZIP did not contain a recovery .bin image."
+                "The downloaded ZIP did not contain the catalog-named recovery image."
             }
-            if (image.imageSize > 0) check(extracted.length() == image.imageSize) {
+            check(extracted.length() == image.imageSize) {
                 "Extracted image size does not match Google's catalog."
             }
-            if (image.sha1.isNotBlank()) {
-                val digest = MessageDigest.getInstance("SHA-1")
-                FileInputStream(extracted).use { input ->
-                    val buffer = ByteArray(1024 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
+            val digest = MessageDigest.getInstance("SHA-1")
+            FileInputStream(extracted).use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
                 }
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                check(actual.equals(image.sha1, ignoreCase = true)) {
-                    "Recovery image SHA-1 verification failed. The file will not be selected."
-                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            check(actual.equals(image.sha1, ignoreCase = true)) {
+                "Recovery image SHA-1 verification failed. The file will not be selected."
             }
             return extracted
         } catch (t: Throwable) {

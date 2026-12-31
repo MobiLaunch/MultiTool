@@ -436,12 +436,19 @@ class MainActivity : ComponentActivity() {
                                     catalogLoading = true
                                     recoveryStatus = if (flexCatalog) "Loading Google's ChromeOS Flex catalog…" else "Loading Google's Chromebook recovery catalog…"
                                     val loadFlex = flexCatalog
+                                    val forceRefresh = recoveryImages.isNotEmpty()
                                     scope.launch(Dispatchers.IO) {
                                         try {
-                                            val result = if (loadFlex) ChromeOsRecoveryCatalog.fetchFlex() else ChromeOsRecoveryCatalog.fetch()
-                                            runOnUiThread { recoveryImages = result; recoveryStatus = "Loaded " + result.size + (if (loadFlex) " ChromeOS Flex entries from Google." else " Chromebook recovery entries from Google."); catalogLoading = false }
+                                            val snapshot = ChromeOsRecoveryCatalog.fetchCached(cacheDir, loadFlex, forceRefresh)
+                                            val sourceLabel = if (loadFlex) " ChromeOS Flex entries." else " Chromebook recovery entries."
+                                            val message = when {
+                                                snapshot.stale -> "Offline: showing saved catalog (" + snapshot.images.size + " entries). Last refresh failed: " + (snapshot.refreshError ?: "network unavailable")
+                                                snapshot.fromCache -> "Showing recent cached catalog · " + snapshot.images.size + sourceLabel
+                                                else -> "Updated from Google · " + snapshot.images.size + sourceLabel
+                                            }
+                                            runOnUiThread { recoveryImages = snapshot.images; recoveryStatus = message; catalogLoading = false }
                                         } catch (t: Throwable) {
-                                            runOnUiThread { recoveryStatus = "Catalog unavailable: " + (t.message ?: "network error"); catalogLoading = false }
+                                            runOnUiThread { recoveryStatus = "Catalog unavailable and no saved copy exists: " + (t.message ?: "network error"); catalogLoading = false }
                                         }
                                     }
                                 }) { Text(if (catalogLoading) "Loading…" else if (recoveryImages.isEmpty()) "Load catalog" else "Refresh catalog") }
