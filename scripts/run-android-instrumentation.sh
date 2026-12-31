@@ -30,7 +30,7 @@ install_apk() {
   for attempt in 1 2 3; do
     wait_for_package_manager || return 1
     echo "Installing $label (attempt $attempt/3)..."
-    if adb install -r "$apk"; then
+    if adb install --no-streaming -r "$apk"; then
       return 0
     fi
     echo "$label installation failed; reconnecting to emulator before retry."

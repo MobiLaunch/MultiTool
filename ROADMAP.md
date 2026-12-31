@@ -304,3 +304,11 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Add unit tests for complete, missing, empty, and duplicate boot-chain entries.
 - [ ] Parse and validate the BCD store contents and referenced boot applications; current validation confirms the required file exists and has a non-zero extent, not that its internal records are semantically valid.
 - [ ] Verify the complete media layout in a virtual machine and on physical x64 UEFI hardware.
+
+
+## Partition extent integrity
+
+- [x] Reject overlapping GPT partition extents after validating each entry against the usable-LBA range; entries are ordered by starting LBA for the overlap check.
+- [x] Reject overlapping primary MBR partition extents instead of reporting a structurally conflicting layout as valid.
+- [x] Add regression tests with valid GPT checksums and overlapping GPT/MBR entries, so the tests exercise semantic extent validation rather than checksum rejection.
+- [ ] Add deeper GPT metadata checks (unique partition GUIDs, reserved fields, and protective-MBR consistency) with real-world fixtures before tightening compatibility further.
