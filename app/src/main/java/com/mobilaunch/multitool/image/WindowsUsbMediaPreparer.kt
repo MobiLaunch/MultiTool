@@ -170,6 +170,8 @@ object WindowsUsbMediaPreparer {
                 sourceStagingDirectory, splitOutputDirectory, maxPartBytes, shouldCancel, onProgress
             )
             prepareWithWimSplit(catalog, targetBytes, logicalSectorBytes, stagedParts, safetyReserveBytes)
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             Result.Rejected("Native install.wim splitting failed safely: " +
                 (failure.message ?: failure.javaClass.simpleName))
