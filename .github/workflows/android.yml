@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Real WIM split/rejoin smoke test
         env:
           MULTITOOL_WIM_FIXTURE_OUTPUT: app/build/wim-fixtures/install.wim
@@ -37,7 +37,7 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         with:
-          api-level: 35
+          api-level: 36
           arch: x86_64
           profile: pixel_2
           cores: 2
