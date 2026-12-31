@@ -388,8 +388,8 @@ class WindowsIsoInspectorTest {
         System.arraycopy(sources, 0, bytes, 22 * 2048, 2048)
         // EFI boot directory hierarchy.
         val efi = ByteArray(2048)
-        val efiName = "EFI".toByteArray()
-        val bootName = "BOOT".toByteArray()
+        val efiName = "BOOT".toByteArray()
+        val bootName = "BOOTX64.EFI;1".toByteArray()
         // Put EFI/BOOT/BOOTX64.EFI in flat path records to exercise directory walk.
         val efiRoot = ByteArray(2048)
         val efiRec = ByteArray(33 + efiName.size + 1)
@@ -405,7 +405,7 @@ class WindowsIsoInspectorTest {
         bootRec[0] = bootRec.size.toByte()
         putBothEndian32(bootRec, 2, 27L)
         putBothEndian32(bootRec, 10, 2048L)
-        bootRec[25] = 2; bootRec[32] = bootName.size.toByte()
+        bootRec[25] = 0; bootRec[32] = bootName.size.toByte()
         System.arraycopy(bootName, 0, bootRec, 33, bootName.size)
         System.arraycopy(bootRec, 0, efiBootDir, 0, bootRec.size)
         System.arraycopy(efiBootDir, 0, bytes, 26 * 2048, 2048)
