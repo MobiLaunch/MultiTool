@@ -18,6 +18,12 @@ class NativeWimlibInstrumentedTest {
         context.assets.open("install.wim").use { source -> input.outputStream().use(source::copyTo) }
         assertTrue("Packaged real WIM fixture must be present.", input.isFile && input.length() > 0L)
 
+        val metadata = WindowsWimArchitectureDetector.parseNativeOutput(
+            NativeWimlib.inspectArchitectures(input.absolutePath)
+        )
+        assertTrue("Native wimlib must read one or more image metadata records.", metadata != null)
+        assertTrue("The fixture must expose its explicitly assigned x64 architecture.", metadata!!.isX64Only)
+
         val output = File(context.cacheDir, "native-wim-jni-${System.nanoTime()}")
         assertTrue("Could not create native split output directory.", output.mkdirs())
         try {
