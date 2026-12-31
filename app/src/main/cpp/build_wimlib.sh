@@ -3,14 +3,54 @@ set -eu
 SOURCE_DIR="$1"
 OUTPUT_DIR="$2"
 HOST_TRIPLET="$3"
-PATCH_FILE="$4"
 if ! grep -q -- '-version-info 42:0:27' "$SOURCE_DIR/Makefile.in"; then
     echo "Unexpected wimlib 1.14.5 libtool version stanza; refusing an unreviewed build." >&2
     exit 1
 fi
 sed -i 's/-version-info 42:0:27/-avoid-version/' "$SOURCE_DIR/Makefile.in"
 cd "$SOURCE_DIR"
-patch --forward -p1 < "$PATCH_FILE"
+python3 - "$SOURCE_DIR/src/reference.c" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1])
+text = source.read_text()
+start = """{
+	int ret;
+	glob_t globbuf;
+
+	/* Note: glob() is replaced in Windows native builds.  */
+	ret = tglob("""
+replacement = """{
+#if defined(__ANDROID__)
+	/* glob()/globfree() were added to Android libc in API 28.  MultiTool
+	 * targets API 26, so use literal resource paths on Android.
+	 */
+	return reference_resource_path(info, refglob, open_flags);
+#else
+	int ret;
+	glob_t globbuf;
+
+	/* Note: glob() is replaced in Windows native builds.  */
+	ret = tglob("""
+end = """	globfree(&globbuf);
+	return ret;
+}
+
+static int
+reference_resource_globs"""
+end_replacement = """	globfree(&globbuf);
+	return ret;
+#endif
+}
+
+static int
+reference_resource_globs"""
+if start not in text or end not in text:
+    raise SystemExit("Could not locate the pinned wimlib reference glob implementation.")
+text = text.replace(start, replacement, 1).replace(end, end_replacement, 1)
+source.write_text(text)
+PY
 BUILD_TRIPLET="$(CC=cc "$SOURCE_DIR/build-aux/config.guess")"
 echo "[wimlib] build triplet: $BUILD_TRIPLET; host triplet: $HOST_TRIPLET"
 printf '%s\n' 'int main(void) { return 0; }' > "$OUTPUT_DIR/ndk-link-probe.c"
