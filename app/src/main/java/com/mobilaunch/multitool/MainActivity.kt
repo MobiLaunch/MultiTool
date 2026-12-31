@@ -46,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryCatalog
+import com.mobilaunch.multitool.recovery.ChromeOsBoardMatch
+import com.mobilaunch.multitool.recovery.assessChromeOsBoardMatch
 import com.mobilaunch.multitool.recovery.ChromeOsRecoveryImage
 import com.mobilaunch.multitool.recovery.BrunchFramework
 import com.mobilaunch.multitool.recovery.BrunchArchivePreparer
@@ -230,6 +232,7 @@ class MainActivity : ComponentActivity() {
             }
             var recoveryImages by remember { mutableStateOf<List<ChromeOsRecoveryImage>>(emptyList()) }
             var recoverySearch by remember { mutableStateOf("") }
+            var targetBoardCodename by remember { mutableStateOf("") }
             var flexCatalog by remember { mutableStateOf(false) }
             var recoveryStatus by remember { mutableStateOf("Official Google recovery images can be searched and downloaded here.") }
             var catalogLoading by remember { mutableStateOf(false) }
@@ -432,6 +435,19 @@ class MainActivity : ComponentActivity() {
                                     OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = { flexCatalog = true; recoveryImages = emptyList(); recoveryStatus = "ChromeOS Flex catalog selected." }) { Text("ChromeOS Flex") }
                                 }
                                 OutlinedTextField(value = recoverySearch, onValueChange = { recoverySearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (flexCatalog) "Search Flex version or board" else "Search model, manufacturer, or board") })
+                                if (!flexCatalog) {
+                                    Text("Chromebook recovery images are board-specific. Confirm the exact board codename on the Chromebook before downloading; the phone cannot detect the target Chromebook.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    OutlinedTextField(
+                                        value = targetBoardCodename,
+                                        onValueChange = { targetBoardCodename = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Target Chromebook board codename") },
+                                        supportingText = { Text("Enter the board codename shown in Chromebook recovery information. Model name alone is not enough.") }
+                                    )
+                                } else {
+                                    Text("ChromeOS Flex is a separate PC installer. Do not use Chromebook-specific recovery images for a Flex installation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
                                     catalogLoading = true
                                     recoveryStatus = if (flexCatalog) "Loading Google's ChromeOS Flex catalog…" else "Loading Google's Chromebook recovery catalog…"
@@ -461,7 +477,16 @@ class MainActivity : ComponentActivity() {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(entry.name, style = MaterialTheme.typography.titleSmall)
                                         Text(listOf(entry.manufacturer, entry.board, entry.version, entry.channel).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        OutlinedButton(enabled = !catalogLoading && !downloadingRecovery, onClick = {
+                                        val boardMatch = if (flexCatalog) ChromeOsBoardMatch.MATCH else assessChromeOsBoardMatch(targetBoardCodename, entry.board)
+                                        if (!flexCatalog) {
+                                            val boardMessage = when (boardMatch) {
+                                                ChromeOsBoardMatch.MATCH -> "Board match confirmed · " + entry.board
+                                                ChromeOsBoardMatch.MISMATCH -> "Wrong board · this image is for " + entry.board + ". Download disabled."
+                                                ChromeOsBoardMatch.UNKNOWN -> "Board not confirmed · enter the exact target board to enable download."
+                                            }
+                                            Text(boardMessage, style = MaterialTheme.typography.bodySmall, color = if (boardMatch == ChromeOsBoardMatch.MATCH) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
+                                        }
+                                        OutlinedButton(enabled = !catalogLoading && !downloadingRecovery && (flexCatalog || boardMatch == ChromeOsBoardMatch.MATCH), onClick = {
                                             downloadingRecovery = true
                                             recoveryStatus = "Downloading and verifying " + entry.name + "…"
                                             scope.launch(Dispatchers.IO) {
