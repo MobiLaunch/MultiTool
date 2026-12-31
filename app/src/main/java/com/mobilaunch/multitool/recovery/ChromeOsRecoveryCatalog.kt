@@ -232,9 +232,6 @@ object ChromeOsRecoveryCatalog {
             "Not enough free storage. MultiTool needs room for the recovery ZIP and extracted image at the same time, plus 64 MiB of safety space."
         }
         val archive = File.createTempFile("chromeos-recovery-", ".zip", cacheDir)
-        val safeName = File(image.fileName).name.takeIf { it.isNotBlank() } ?: "chromeos-recovery.bin"
-        val extracted = File(cacheDir, safeName)
-        extracted.delete()
         try {
             val connection = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
@@ -268,37 +265,61 @@ object ChromeOsRecoveryCatalog {
                 connection.disconnect()
             }
 
-            var foundImage = false
+            return extractAndVerifyArchive(archive, image, cacheDir)
+        } finally {
+            archive.delete()
+        }
+    }
+
+    /**
+     * Extracts only one exact catalog-named ZIP entry to a unique cache file.
+     * Nested paths and duplicate names are rejected; the returned file has passed
+     * catalog size and SHA-1 verification.
+     */
+    internal fun extractAndVerifyArchive(
+        archive: File,
+        image: ChromeOsRecoveryImage,
+        cacheDir: File
+    ): File {
+        val expectedName = image.fileName
+        require(expectedName.isNotBlank() && expectedName == File(expectedName).name &&
+            !expectedName.contains('/') && !expectedName.contains('\\') &&
+            expectedName != "." && expectedName != "..") {
+            "Recovery catalog contains an unsafe image filename."
+        }
+        require(image.imageSize > 0L && image.sha1.matches(Regex("(?i)[a-f0-9]{40}"))) {
+            "Recovery catalog contains an invalid image size or SHA-1 digest."
+        }
+        val extracted = File.createTempFile("chromeos-recovery-image-", ".bin", cacheDir)
+        try {
+            var matches = 0
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val entryName = File(entry.name).name
-                    val exactMatch = entryName.equals(File(image.fileName).name, true)
-                    if (!entry.isDirectory && exactMatch) {
+                    if (!entry.isDirectory && entry.name == expectedName) {
+                        matches++
+                        check(matches == 1) {
+                            "The recovery ZIP contains duplicate entries matching the catalog image filename."
+                        }
                         FileOutputStream(extracted).use { output ->
                             val buffer = ByteArray(1024 * 1024)
                             var extractedBytes = 0L
                             while (true) {
                                 val count = zip.read(buffer)
                                 if (count < 0) break
-                                extractedBytes += count
+                                extractedBytes = Math.addExact(extractedBytes, count.toLong())
                                 check(extractedBytes <= image.imageSize) {
                                     "Archive image exceeds the expected catalog size."
                                 }
                                 output.write(buffer, 0, count)
                             }
                         }
-                        foundImage = true
-                        break
                     }
                     zip.closeEntry()
                 }
             }
-            check(foundImage && extracted.isFile && extracted.length() > 0) {
-                "The downloaded ZIP did not contain the catalog-named recovery image."
-            }
-            check(extracted.length() == image.imageSize) {
-                "Extracted image size does not match Google's catalog."
+            check(matches == 1 && extracted.isFile && extracted.length() == image.imageSize) {
+                "The downloaded ZIP did not contain exactly one catalog-named recovery image with the expected size."
             }
             val digest = MessageDigest.getInstance("SHA-1")
             FileInputStream(extracted).use { input ->
@@ -314,11 +335,9 @@ object ChromeOsRecoveryCatalog {
                 "Recovery image SHA-1 verification failed. The file will not be selected."
             }
             return extracted
-        } catch (t: Throwable) {
+        } catch (failure: Throwable) {
             extracted.delete()
-            throw t
-        } finally {
-            archive.delete()
+            throw failure
         }
     }
 
