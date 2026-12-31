@@ -79,7 +79,7 @@ object DiskImageInspector {
             val uniqueGuid = guid(entries, off + 16)
             if (uniqueGuid == "00000000-0000-0000-0000-000000000000") return invalid("Partition " + (i + 1) + " has a zero unique GUID.")
             if (!uniquePartitionGuids.add(uniqueGuid)) return invalid("GPT partition unique GUIDs must not be duplicated.")
-            if (e.getInt(20) != 0) return invalid("Partition " + (i + 1) + " has a non-zero reserved field.")
+            // GPT partition entries have no reserved field at offset 20; it is part of the unique partition GUID.
             val first = e.getLong(32)
             val last = e.getLong(40)
             if (first < firstUsable || last < first || last > lastUsable) return invalid("Partition " + (i + 1) + " has invalid LBA bounds.")
