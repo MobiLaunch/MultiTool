@@ -331,6 +331,7 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 
 - [x] Add a bounded, case-insensitive inventory of the x64 EFI fallback loader, EFI executables, shim/MokManager candidates, GRUB configuration files, GRUB modules, grubenv files, fonts, and locale assets.
 - [x] Surface the inventory during Linux preflight and explicitly mark runtime dependencies unresolved; do not treat a copied EFI tree as an installed GRUB boot chain.
+- [x] Add regression tests for shim/MokManager candidates, GRUB modules, grubenv, fonts, locale assets, and a missing fallback loader.
 - [ ] Resolve distro-specific loader handoff, GRUB prefix/module search paths, signed shim/MokManager pairing, embedded-module dependencies, and configuration-relative asset references for each supported family.
 - [ ] Implement reproducible boot-chain assembly for a narrowly scoped distro profile and test the generated layout in UEFI virtual machines before enabling it.
 
