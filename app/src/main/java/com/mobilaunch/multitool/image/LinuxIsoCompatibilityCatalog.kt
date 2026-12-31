@@ -39,9 +39,11 @@ object LinuxIsoCompatibilityCatalog {
         val normalized = paths.mapNotNull { raw ->
             raw.replace('\\', '/')
                 .trim()
-                .trimStart('/')
                 .uppercase(Locale.ROOT)
-                .takeIf { it.isNotEmpty() && !it.split('/').any { part -> part == "." || part == ".." } }
+                .takeIf {
+                    it.isNotEmpty() && !it.startsWith('/') &&
+                        !it.split('/').any { part -> part.isEmpty() || part == "." || part == ".." }
+                }
         }.toSet()
 
         fun has(vararg candidates: String) = candidates.any { it in normalized }
