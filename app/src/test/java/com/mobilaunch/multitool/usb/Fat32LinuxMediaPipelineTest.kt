@@ -22,7 +22,7 @@ class Fat32LinuxMediaPipelineTest {
             LinuxFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 4L),
             LinuxFileCopyPlanner.SourceFile("boot/vmlinuz", 8L)
         )
-        val plan = (LinuxFileCopyPlanner.plan(source, 1_000_000L, safetyReserveBytes = 0L)
+        val plan = (LinuxFileCopyPlanner.plan(source, 16L * 1024L * 1024L, safetyReserveBytes = 0L)
             as LinuxFileCopyPlanner.Result.Ready).plan
         val ready = LinuxInstallerWorkflow.Readiness.Ready(plan, "test-only preflight fixture")
         val allocation = Fat32FileAllocation.allocateLinux(layout(), plan.files)

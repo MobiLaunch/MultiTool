@@ -329,6 +329,8 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 
 ## Linux FAT32 media execution
 
+- CI run #297 caught a test-fixture issue: the synthetic USB target was smaller than the planner's default 4 MiB metadata reserve. The fixture now uses a 16 MiB target; production capacity checks are unchanged.
+
 - [x] Add Linux-manifest FAT32 cluster allocation without applying Windows-specific filename or WIM transformation rules.
 - [x] Add a gated Linux FAT32 execution pipeline that accepts only the Linux readiness result, streams and size-checks every ISO file before formatting, then reopens each source during copy and compares it against the preflight SHA-256.
 - [x] Require per-file USB read-back digest equality before directory records and mirrored FAT chains are committed; cancellation and expected trusted SHA-256 checksums are supported during source preflight.
