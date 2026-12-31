@@ -39,7 +39,7 @@ object WindowsIsoInspector {
             warnings += "UDF partition maps not traversed: ${udf.unsupportedPartitionMaps.joinToString()}. These layouts require dedicated translation before file discovery."
         }
         if (udf.detected) warnings += if (udf.rootDirectoryOffset != null) {
-            "UDF volume descriptors, File Set Descriptor, root directory, and bounded file-entry metadata were inspected (logical block size ${udf.logicalBlockSize} bytes). Unsupported allocation forms or partition maps may leave files undiscovered."
+            "UDF volume descriptors, File Set Descriptor, root directory, and bounded file allocation extents were inspected (logical block size ${udf.logicalBlockSize} bytes). Unsupported allocation forms or partition maps may leave files undiscovered."
         } else if (udf.fileSetDescriptorOffset != null) {
             "UDF volume descriptors and File Set Descriptor were validated, but the root directory ICB could not be resolved."
         } else {
@@ -84,8 +84,8 @@ object WindowsIsoInspector {
         val files = fileCatalog?.files?.associate { it.path.uppercase(java.util.Locale.ROOT) to it.sizeBytes } ?: emptyMap()
         val isoInstallWim = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
         val isoInstallEsd = files.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
-        val udfInstallWim = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value
-        val udfInstallEsd = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value
+        val udfInstallWim = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.WIM", true) }?.value?.sizeBytes
+        val udfInstallEsd = udfFiles.entries.firstOrNull { it.key.equals("SOURCES/INSTALL.ESD", true) }?.value?.sizeBytes
         val installWim = udfInstallWim ?: isoInstallWim
         val installEsd = udfInstallEsd ?: isoInstallEsd
         val bootWim = files.keys.any { it.equals("SOURCES/BOOT.WIM", true) }
