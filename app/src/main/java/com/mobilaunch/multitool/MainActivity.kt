@@ -60,6 +60,7 @@ import com.mobilaunch.multitool.image.SparseImageExpander
 import com.mobilaunch.multitool.image.SourceImageFingerprint
 import com.mobilaunch.multitool.image.Iso9660FileCatalog
 import com.mobilaunch.multitool.image.WindowsUsbMediaPreparer
+import com.mobilaunch.multitool.image.WindowsInstallerWorkflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -246,6 +247,17 @@ class MainActivity : ComponentActivity() {
             var brunchStatus by remember { mutableStateOf("Select your PC processor family to find the matching Brunch recovery board.") }
             var brunchLoading by remember { mutableStateOf(false) }
             var downloadingBrunch by remember { mutableStateOf(false) }
+            var windowsRelease by remember { mutableStateOf(WindowsInstallerWorkflow.Release.WINDOWS_11) }
+            var windowsArchitecture by remember { mutableStateOf(WindowsInstallerWorkflow.Architecture.X64) }
+            var windowsFirmware by remember { mutableStateOf(WindowsInstallerWorkflow.Firmware.UEFI) }
+            var windowsFileSystem by remember { mutableStateOf(WindowsInstallerWorkflow.FileSystem.FAT32) }
+            val windowsSelection = WindowsInstallerWorkflow.Selection(
+                release = windowsRelease,
+                architecture = windowsArchitecture,
+                firmware = windowsFirmware,
+                fileSystem = windowsFileSystem
+            )
+            val windowsReadiness = WindowsInstallerWorkflow.evaluate(windowsSelection)
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -357,6 +369,78 @@ class MainActivity : ComponentActivity() {
                                         Text("USB VERIFY", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                             style = MaterialTheme.typography.labelSmall)
                                     }
+                                }
+                            }
+                        }
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Windows installer workflow", style = MaterialTheme.typography.titleLarge)
+                                Text("Choose the intended Windows setup profile, then select and inspect an official Windows ISO below. MultiTool currently writes verified x64 UEFI/GPT/FAT32 media.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Windows release", style = MaterialTheme.typography.titleSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { windowsRelease = WindowsInstallerWorkflow.Release.WINDOWS_11 }) {
+                                        Text((if (windowsRelease == WindowsInstallerWorkflow.Release.WINDOWS_11) "✓ " else "") + "Windows 11")
+                                    }
+                                    OutlinedButton(onClick = { windowsRelease = WindowsInstallerWorkflow.Release.WINDOWS_10 }) {
+                                        Text((if (windowsRelease == WindowsInstallerWorkflow.Release.WINDOWS_10) "✓ " else "") + "Windows 10")
+                                    }
+                                }
+                                Text("Target architecture", style = MaterialTheme.typography.titleSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { windowsArchitecture = WindowsInstallerWorkflow.Architecture.X64 }) {
+                                        Text((if (windowsArchitecture == WindowsInstallerWorkflow.Architecture.X64) "✓ " else "") + "x64")
+                                    }
+                                    OutlinedButton(onClick = { windowsArchitecture = WindowsInstallerWorkflow.Architecture.ARM64 }) {
+                                        Text((if (windowsArchitecture == WindowsInstallerWorkflow.Architecture.ARM64) "✓ " else "") + "ARM64")
+                                    }
+                                }
+                                Text("Target firmware", style = MaterialTheme.typography.titleSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { windowsFirmware = WindowsInstallerWorkflow.Firmware.UEFI }) {
+                                        Text((if (windowsFirmware == WindowsInstallerWorkflow.Firmware.UEFI) "✓ " else "") + "UEFI")
+                                    }
+                                    OutlinedButton(onClick = { windowsFirmware = WindowsInstallerWorkflow.Firmware.LEGACY_BIOS }) {
+                                        Text((if (windowsFirmware == WindowsInstallerWorkflow.Firmware.LEGACY_BIOS) "✓ " else "") + "Legacy BIOS")
+                                    }
+                                }
+                                Text("USB file system", style = MaterialTheme.typography.titleSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { windowsFileSystem = WindowsInstallerWorkflow.FileSystem.FAT32 }) {
+                                        Text((if (windowsFileSystem == WindowsInstallerWorkflow.FileSystem.FAT32) "✓ " else "") + "FAT32")
+                                    }
+                                    OutlinedButton(onClick = { windowsFileSystem = WindowsInstallerWorkflow.FileSystem.NTFS }) {
+                                        Text((if (windowsFileSystem == WindowsInstallerWorkflow.FileSystem.NTFS) "✓ " else "") + "NTFS")
+                                    }
+                                }
+                                when (val readiness = windowsReadiness) {
+                                    is WindowsInstallerWorkflow.Readiness.Ready -> Text(
+                                        "Ready · " + readiness.summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    is WindowsInstallerWorkflow.Readiness.Blocked -> Text(
+                                        "Not available yet · " + readiness.reason,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                OutlinedButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !isWriting && !inspectingImage,
+                                    onClick = { picker.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*")) }
+                                ) { Text("Choose Windows ISO") }
+                                if (imageInspection?.format == "Windows ISO") {
+                                    Text("Windows ISO inspected · " + imageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                } else {
+                                    Text("After choosing the ISO, use Inspect image in the image section below. The selected release and architecture are your target profile; the ISO is independently checked and its actual edition/architecture are not inferred from its filename.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -760,6 +844,7 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.weight(1f),
                                         enabled = !isWriting && !inspectingTarget && imageUri != null && (imageSize ?: 0L) > 0L &&
                                             selectedDeviceName != null && targetCapacity != null && imageFingerprint != null &&
+                                            (imageInspection?.format != "Windows ISO" || windowsReadiness is WindowsInstallerWorkflow.Readiness.Ready) &&
                                             (imageSize ?: Long.MAX_VALUE) <= (targetCapacity?.bytes ?: 0L),
                                         onClick = { confirmFlash = true }
                                     ) { Text("Flash USB drive") }
@@ -790,7 +875,7 @@ class MainActivity : ComponentActivity() {
                             if (imageInspection?.format == "Windows ISO") {
                                 Text("This erases the selected USB drive and creates UEFI Windows installer media from " + imageName +
                                     ". The FAT32 payload is verified before the GPT partition table is committed. " +
-                                    "Oversized install.wim files are blocked until valid .swm splitting is available. " +
+                                    (when (val readiness = windowsReadiness) { is WindowsInstallerWorkflow.Readiness.Ready -> readiness.summary; is WindowsInstallerWorkflow.Readiness.Blocked -> readiness.reason }) + " " +
                                     "Detected target: " + (targetCapacity?.let { formatBytes(it.bytes) + " · " + it.blockSize + "-byte sectors" } ?: "not inspected") + ".")
                             } else {
                                 Text("This permanently overwrites the selected USB device with " + imageName +
@@ -900,6 +985,10 @@ class MainActivity : ComponentActivity() {
                                                 "The selected image changed after inspection. Nothing was written; inspect the image again."
                                             }
                                             if (preflight.format == "Windows ISO") {
+                                                val readiness = WindowsInstallerWorkflow.evaluate(windowsSelection)
+                                                check(readiness is WindowsInstallerWorkflow.Readiness.Ready) {
+                                                    (readiness as? WindowsInstallerWorkflow.Readiness.Blocked)?.reason ?: "Selected Windows media profile is not supported."
+                                                }
                                                 val descriptor = contentResolver.openFileDescriptor(uri, "r")
                                                     ?: error("Could not reopen the Windows ISO for random-access streaming.")
                                                 ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { source ->
@@ -957,7 +1046,8 @@ class MainActivity : ComponentActivity() {
                                                         result.partitionTable.bytesWritten == result.partitionTable.bytesVerified) {
                                                         "Windows media metadata or directory read-back verification failed."
                                                     }
-                                                    "Windows UEFI installer prepared and verified · " +
+                                                    "Windows installer prepared and verified · " +
+                                                        (prepared.partitionPlan.partitionTable.name + "/" + prepared.partitionPlan.partitions.first().fileSystem.name) + " · " +
                                                         result.media.files.size + " files · " +
                                                         formatBytes(result.media.sourceBytesWritten) + " copied · GPT metadata verified."
                                                     } finally {
