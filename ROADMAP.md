@@ -325,3 +325,12 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Reject overlapping primary MBR partition extents instead of reporting a structurally conflicting layout as valid.
 - [x] Add regression tests with valid GPT checksums and overlapping GPT/MBR entries, so the tests exercise semantic extent validation rather than checksum rejection.
 - [~] Validate non-zero disk and unique partition GUIDs, the zeroed GPT header reserved field, and protective-MBR entry count/start/size consistency. Corrected the validator to avoid treating bytes within the unique partition GUID as a nonexistent reserved field; synthetic fixtures now populate disk GUIDs and cover zero/duplicate partition GUIDs, header reserved field and protective-MBR bounds. Follow-up run #286 isolated one stale checksum-corruption test that flipped the reserved-field byte rather than the CRC field; corrected to flip the stored header CRC. CI pending. Real-world compatibility fixtures remain.
+
+
+## Linux FAT32 media execution
+
+- [x] Add Linux-manifest FAT32 cluster allocation without applying Windows-specific filename or WIM transformation rules.
+- [x] Add a gated Linux FAT32 execution pipeline that accepts only the Linux readiness result, streams and size-checks every ISO file before formatting, then reopens each source during copy and compares it against the preflight SHA-256.
+- [x] Require per-file USB read-back digest equality before directory records and mirrored FAT chains are committed; cancellation and expected trusted SHA-256 checksums are supported during source preflight.
+- [ ] Connect the execution pipeline to the app's Linux preparation UI and a live USB target session; verify partition metadata, formatter geometry, and target identity at the destructive-write boundary.
+- [ ] Reproduce the distro-specific bootloader/configuration layout and validate real UEFI boot on representative hardware or virtual machines. The current static GRUB audit is not a GRUB installer and pipeline completion alone does not establish bootability.

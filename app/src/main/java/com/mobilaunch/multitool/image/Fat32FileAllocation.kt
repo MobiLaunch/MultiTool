@@ -53,6 +53,20 @@ object Fat32FileAllocation {
         return Allocation(chains, used, layout.clusterCount - 1L - used, writes)
     }
 
+    /** Allocates FAT32 chains for the Linux manifest without applying Windows-specific path rules. */
+    fun allocateLinux(
+        layout: Fat32Formatter.Layout,
+        files: List<LinuxFileCopyPlanner.PlannedFile>
+    ): Allocation = allocate(layout, files.map { file ->
+        WindowsFileCopyPlanner.PlannedFile(
+            sourcePath = file.sourcePath,
+            destinationPath = file.destinationPath,
+            sizeBytes = file.sizeBytes,
+            requiresWimSplit = false,
+            wimPartBytes = null
+        )
+    })
+
     fun clusterToLba(layout: Fat32Formatter.Layout, cluster: Long): Long {
         require(cluster >= 2L && cluster < layout.clusterCount + 2L)
         return Math.addExact(layout.dataStartLba,

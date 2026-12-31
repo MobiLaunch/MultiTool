@@ -4,6 +4,7 @@ import java.io.EOFException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.CancellationException
 
 /**
  * Streams every planned Linux source file to capture a SHA-256 fingerprint and,
@@ -23,7 +24,9 @@ object LinuxSourceFileVerifier {
     fun verify(
         sourceFiles: List<LinuxFileCopyPlanner.SourceFile>,
         openSource: (String) -> InputStream,
-        expectedSha256: Map<String, String> = emptyMap()
+        expectedSha256: Map<String, String> = emptyMap(),
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
     ): Result {
         if (sourceFiles.isEmpty()) return Result.Rejected("Linux source manifest is empty.")
         val byPath = linkedMapOf<String, LinuxFileCopyPlanner.SourceFile>()
@@ -56,9 +59,11 @@ object LinuxSourceFileVerifier {
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
             try {
+                if (shouldCancel()) throw CancellationException("Linux source verification cancelled.")
                 openSource(file.path).use { input ->
                     val buffer = ByteArray(1024 * 1024)
                     while (true) {
+                        if (shouldCancel()) throw CancellationException("Linux source verification cancelled.")
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count == 0) continue
@@ -71,8 +76,11 @@ object LinuxSourceFileVerifier {
                             return Result.Rejected("Source file is larger than its inspected manifest size: ${file.path}")
                         }
                         digest.update(buffer, 0, count)
+                        onProgress(file.path, total, file.sizeBytes)
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 return Result.Rejected("Could not read Linux source file ${file.path}: ${error.message ?: "unknown read error"}.")
             }
