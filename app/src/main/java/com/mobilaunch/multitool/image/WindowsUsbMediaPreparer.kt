@@ -154,7 +154,9 @@ object WindowsUsbMediaPreparer {
         splitOutputDirectory: java.io.File,
         safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES,
         maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES,
-        engine: WimlibNativeEngine = WimlibNativeEngine()
+        engine: WimlibNativeEngine = WimlibNativeEngine(),
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): Result {
         return try {
             val installWim = catalog.sourceFiles().singleOrNull {
@@ -165,7 +167,7 @@ object WindowsUsbMediaPreparer {
             }
             val stagedParts = engine.split(
                 catalog.open(installWim.path), installWim.sizeBytes,
-                sourceStagingDirectory, splitOutputDirectory, maxPartBytes
+                sourceStagingDirectory, splitOutputDirectory, maxPartBytes, shouldCancel, onProgress
             )
             prepareWithWimSplit(catalog, targetBytes, logicalSectorBytes, stagedParts, safetyReserveBytes)
         } catch (failure: Exception) {

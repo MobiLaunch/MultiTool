@@ -79,6 +79,9 @@ class WimlibNativeEngine(
                 }
             }
             if (shouldCancel()) throw CancellationException("WIM staging cancelled.")
+            require(outputDirectory.usableSpace >= requiredBytes) {
+                "Not enough free storage to hold the split WIM output safely."
+            }
             onProgress(sourceSizeBytes, sourceSizeBytes)
             val stagedParts = split(stagedInput, outputDirectory, maxPartBytes)
             if (shouldCancel()) throw CancellationException("Native WIM splitting completed after cancellation was requested.")

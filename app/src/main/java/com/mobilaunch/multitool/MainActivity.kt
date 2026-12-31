@@ -625,7 +625,19 @@ class MainActivity : ComponentActivity() {
                                                         runOnUiThread { status = "Preparing Windows installer · splitting large install.wim if required…" }
                                                         val prepared = when (val plan = WindowsUsbMediaPreparer.prepareWithNativeWimSplit(
                                                             catalog, writer.capacity.bytes, writer.capacity.blockSize,
-                                                            File(stagingRoot, "source"), File(stagingRoot, "split")
+                                                            File(stagingRoot, "source"), File(stagingRoot, "split"),
+                                                            shouldCancel = { cancelRequested.get() },
+                                                            onProgress = { done, total ->
+                                                                runOnUiThread {
+                                                                    val fraction = if (total > 0L) done.toFloat() / total.toFloat() else 0f
+                                                                    progress = 0.02f + 0.08f * fraction.coerceIn(0f, 1f)
+                                                                    status = if (done >= total) {
+                                                                        "Splitting Windows install.wim with wimlib…"
+                                                                    } else {
+                                                                        "Staging install.wim · " + formatBytes(done) + " of " + formatBytes(total)
+                                                                    }
+                                                                }
+                                                            }
                                                         )) {
                                                             is WindowsUsbMediaPreparer.Result.Ready -> plan
                                                             is WindowsUsbMediaPreparer.Result.RequiresWimSplit ->
