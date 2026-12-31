@@ -56,8 +56,11 @@ object WindowsInstallerWorkflow {
             null -> Unit
         }
         val releaseLabel = if (selection.release == Release.WINDOWS_11) "Windows 11" else "Windows 10"
-        return Readiness.Ready(
-            "$releaseLabel x64 · UEFI · GPT/FAT32. The inspected ISO confirms an x64 UEFI loader; the ISO filename is not used to infer architecture."
-        )
+        val verificationText = if (detectedIsoArchitecture == null) {
+            "Select and inspect the ISO to verify its x64 UEFI loader; the filename is never used to infer architecture."
+        } else {
+            "The inspected ISO confirms an x64 UEFI loader; the filename is never used to infer architecture."
+        }
+        return Readiness.Ready("$releaseLabel x64 · UEFI · GPT/FAT32. $verificationText")
     }
 }
