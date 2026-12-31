@@ -118,8 +118,8 @@ object LinuxGrubDependencyAuditor {
         for (index in line.indices) {
             val c = line[index]
             if (escaped) { escaped = false; continue }
-            if (c == '\\' && quote != '\\'') { escaped = true; continue }
-            if ((c == '"' || c == '\\'') && (quote == null || quote == c)) {
+            if (c == '\\' && quote != '\'') { escaped = true; continue }
+            if ((c == '"' || c == '\'') && (quote == null || quote == c)) {
                 quote = if (quote == null) c else null
                 continue
             }
@@ -135,8 +135,8 @@ object LinuxGrubDependencyAuditor {
         var escaped = false
         for (c in line) {
             if (escaped) { token.append(c); escaped = false; continue }
-            if (c == '\\' && quote != '\\'') { escaped = true; continue }
-            if (c == '"' || c == '\\'') {
+            if (c == '\\' && quote != '\'') { escaped = true; continue }
+            if (c == '"' || c == '\'') {
                 if (quote == null) quote = c else if (quote == c) quote = null else token.append(c)
                 continue
             }
