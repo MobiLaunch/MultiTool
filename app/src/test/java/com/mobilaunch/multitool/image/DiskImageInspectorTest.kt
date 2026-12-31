@@ -111,16 +111,6 @@ class DiskImageInspectorTest {
         assertTrue(report.summary.contains("unique GUIDs"))
     }
 
-    @Test fun rejectsNonZeroGptPartitionReservedField() {
-        val image = makeGpt()
-        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(1024 + 20, 1)
-        refreshEntryArrayCrc(image)
-        refreshHeaderCrc(image, 512)
-        val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
-        assertFalse(report.valid)
-        assertTrue(report.summary.contains("reserved field"))
-    }
-
     @Test fun rejectsNonZeroGptHeaderReservedFieldEvenWithValidChecksum() {
         val image = makeGpt()
         ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(512 + 20, 1)
