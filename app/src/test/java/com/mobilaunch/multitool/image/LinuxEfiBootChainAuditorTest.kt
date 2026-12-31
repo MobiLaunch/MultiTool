@@ -22,7 +22,7 @@ class LinuxEfiBootChainAuditorTest {
         assertTrue(result is LinuxEfiBootChainAuditor.Result.Inspected)
         val inventory = (result as LinuxEfiBootChainAuditor.Result.Inspected).inventory
         assertEquals("EFI/BOOT/BOOTX64.EFI", inventory.fallbackLoader)
-        assertEquals(3, inventory.efiExecutables.size)
+        assertEquals(4, inventory.efiExecutables.size)
         assertEquals(2, inventory.shimLoaders.size)
         assertEquals(listOf("boot/grub/grub.cfg"), inventory.grubConfigurations)
         assertEquals(2, inventory.grubModules.size)
