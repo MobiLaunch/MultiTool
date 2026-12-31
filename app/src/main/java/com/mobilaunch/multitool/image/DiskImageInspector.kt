@@ -71,6 +71,12 @@ object DiskImageInspector {
             val name = String(entries, off + 56, nameEnd - off - 56, Charsets.UTF_16LE).trimEnd('\u0000').take(36)
             partitions += Partition(i + 1, typeGuid, name, first, last, describePartitionType(typeGuid))
         }
+        val orderedPartitions = partitions.sortedBy { it.firstLba }
+        for (index in 1 until orderedPartitions.size) {
+            if (orderedPartitions[index].firstLba <= orderedPartitions[index - 1].lastLba) {
+                return invalid("GPT partitions overlap or are not independently addressable.")
+            }
+        }
         val warnings = mutableListOf<String>()
         if (!protective) warnings += "Protective MBR entry is missing."
         if (backupLba >= imageSize / SECTOR) warnings += "Backup GPT header LBA is outside the image."
@@ -213,6 +219,13 @@ object DiskImageInspector {
             }
             val last = first + sectorCount - 1
             partitions += Partition(index + 1, "MBR:" + String.format(Locale.ROOT, "%02x", typeCode), "", first, last, describeMbrType(typeCode))
+        }
+        val orderedPartitions = partitions.sortedBy { it.firstLba }
+        for (index in 1 until orderedPartitions.size) {
+            if (orderedPartitions[index].firstLba <= orderedPartitions[index - 1].lastLba) {
+                return Report("MBR", false, "MBR validation failed: primary partitions overlap.", partitions,
+                    warnings + "Partition extents overlap.")
+            }
         }
         if (partitions.isEmpty()) warnings += "No allocated primary MBR partitions were found."
         val recognized = partitions.count { it.type != "Unknown MBR partition" }
