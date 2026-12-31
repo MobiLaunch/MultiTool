@@ -40,6 +40,17 @@ for part in "${PARTS[@]}"; do
         exit 1
     fi
 done
+
+python3 - "${PARTS[@]}" <<'PY'
+import sys
+
+expected = b"MSWIM\\0\\0\\0"
+for path in sys.argv[1:]:
+    with open(path, "rb") as stream:
+        actual = stream.read(8)
+    if actual != expected:
+        raise SystemExit(f"SWM part has an invalid WIM signature: {path}")
+PY
 "$WIM" verify "$WORK/split/INSTALL.SWM" --ref="$WORK/split/INSTALL*.SWM"
 "$WIM" join --check "$WORK/rejoined.wim" "${PARTS[@]}"
 "$WIM" verify "$WORK/rejoined.wim"
