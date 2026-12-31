@@ -110,22 +110,24 @@ internal class FlashSessionStore(private val file: File, private val maxHistory:
         return true
     }
 
-    private fun readRecord(source: File): FlashSessionRecord? = try {
-        val properties = Properties().apply { source.inputStream().use { load(it) } }
-        if (properties.getProperty("version") != "1") return null
-        FlashSessionRecord(
-            startedAtEpochMs = properties.getProperty("startedAtEpochMs")?.toLongOrNull() ?: return null,
-            updatedAtEpochMs = properties.getProperty("updatedAtEpochMs")?.toLongOrNull() ?: return null,
-            sourceName = properties.getProperty("sourceName") ?: return null,
-            targetName = properties.getProperty("targetName") ?: return null,
-            stage = properties.getProperty("stage") ?: return null,
-            state = properties.getProperty("state") ?: return null,
-            bytesProcessed = properties.getProperty("bytesProcessed")?.toLongOrNull()?.coerceAtLeast(0L) ?: return null,
-            bytesPerSecond = properties.getProperty("bytesPerSecond")?.toLongOrNull()?.coerceAtLeast(0L) ?: return null,
-            message = properties.getProperty("message") ?: return null
-        )
-    } catch (_: Exception) {
-        null
+    private fun readRecord(source: File): FlashSessionRecord? {
+        return try {
+            val properties = Properties().apply { source.inputStream().use { load(it) } }
+            if (properties.getProperty("version") != "1") return null
+            FlashSessionRecord(
+                startedAtEpochMs = properties.getProperty("startedAtEpochMs")?.toLongOrNull() ?: return null,
+                updatedAtEpochMs = properties.getProperty("updatedAtEpochMs")?.toLongOrNull() ?: return null,
+                sourceName = properties.getProperty("sourceName") ?: return null,
+                targetName = properties.getProperty("targetName") ?: return null,
+                stage = properties.getProperty("stage") ?: return null,
+                state = properties.getProperty("state") ?: return null,
+                bytesProcessed = properties.getProperty("bytesProcessed")?.toLongOrNull()?.coerceAtLeast(0L) ?: return null,
+                bytesPerSecond = properties.getProperty("bytesPerSecond")?.toLongOrNull()?.coerceAtLeast(0L) ?: return null,
+                message = properties.getProperty("message") ?: return null
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun trimHistory() {
