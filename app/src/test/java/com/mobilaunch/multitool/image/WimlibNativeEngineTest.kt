@@ -6,7 +6,8 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 
-class WimlibNativeEngineTest {\n    private fun wimMagic() = byteArrayOf(0x4d, 0x53, 0x57, 0x49, 0x4d, 0, 0, 0)
+class WimlibNativeEngineTest {
+    private fun wimMagic() = byteArrayOf(0x4d, 0x53, 0x57, 0x49, 0x4d, 0, 0, 0)
     @Test fun createsValidatedStagedStreamsFromNativeSplitOutputs() {
         val root = Files.createTempDirectory("multitool-wim-test").toFile()
         try {
