@@ -131,7 +131,7 @@ class DiskImageInspectorTest {
 
     @Test fun rejectsCorruptHeaderChecksum() {
         val image = makeGpt()
-        image[512 + 20] = (image[512 + 20].toInt() xor 1).toByte()
+        image[512 + 24] = (image[512 + 24].toInt() xor 1).toByte()
         val report = DiskImageInspector.inspect(ByteArrayInputStream(image), image.size.toLong())
         assertFalse(report.valid)
         assertTrue(report.summary.contains("CRC32"))
@@ -155,7 +155,7 @@ class DiskImageInspectorTest {
 
     @Test fun rejectsCorruptBackupGptHeader() {
         val image = makeGptWithBackup()
-        image[99 * 512 + 20] = (image[99 * 512 + 20].toInt() xor 1).toByte()
+        image[99 * 512 + 24] = (image[99 * 512 + 24].toInt() xor 1).toByte()
         val file = Files.createTempFile("multitool-gpt-bad-header", ".img")
         try {
             Files.write(file, image)
