@@ -2,6 +2,8 @@ package com.mobilaunch.multitool.image
 
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.Locale
 
 fun interface NativeWimSplitInvoker {
@@ -14,6 +16,64 @@ class WimlibNativeEngine(
         NativeWimlib.split(input, output, bytes)
     }
 ) {
+    /**
+     * Streams an ISO/UDF WIM into a temporary seekable file for wimlib, verifies its exact
+     * declared length, then removes that source copy after the split outputs are staged.
+     */
+    fun split(
+        source: InputStream,
+        sourceSizeBytes: Long,
+        sourceStagingDirectory: File,
+        outputDirectory: File,
+        maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES
+    ): List<WindowsUsbMediaPreparer.StagedSource> {
+        require(sourceSizeBytes > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
+            "WIM stream is not larger than FAT32's per-file limit."
+        }
+        require(sourceStagingDirectory.exists() || sourceStagingDirectory.mkdirs()) {
+            "Could not create the temporary source staging directory."
+        }
+        require(sourceStagingDirectory.isDirectory && sourceStagingDirectory.canWrite()) {
+            "The temporary source staging directory is not writable."
+        }
+        val requiredBytes = Math.addExact(sourceSizeBytes, 64L * 1024L * 1024L)
+        require(sourceStagingDirectory.usableSpace >= requiredBytes) {
+            "Not enough free storage to stage the source install.wim safely."
+        }
+        val stagedInput = File.createTempFile("multitool-install-", ".wim", sourceStagingDirectory)
+        try {
+            var copied = 0L
+            source.use { input ->
+                FileOutputStream(stagedInput).use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        copied = Math.addExact(copied, count.toLong())
+                        require(copied <= sourceSizeBytes) {
+                            "Source WIM stream exceeds its declared UDF file size."
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            require(copied == sourceSizeBytes) {
+                "Source WIM stream length differs from its declared UDF file size."
+            }
+            require(outputDirectory.exists() || outputDirectory.mkdirs()) {
+                "Could not create the temporary split output directory."
+            }
+            require(outputDirectory.usableSpace >= requiredBytes) {
+                "Not enough free storage to hold the split WIM output safely."
+            }
+            return split(stagedInput, outputDirectory, maxPartBytes)
+        } finally {
+            stagedInput.delete()
+        }
+    }
+
     fun split(sourceWim: File, outputDirectory: File,
               maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES):
             List<WindowsUsbMediaPreparer.StagedSource> {

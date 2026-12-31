@@ -43,6 +43,32 @@ class WimlibNativeEngineTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun streamedSourceMustMatchItsUdfDeclaredLengthAndIsCleanedAfterFailure() {
+        val root = Files.createTempDirectory("multitool-wim-stream-test").toFile()
+        try {
+            val sourceStaging = File(root, "source").apply { mkdirs() }
+            val output = File(root, "split")
+            val engine = WimlibNativeEngine(NativeWimSplitInvoker { _, _, _ ->
+                fail("Native splitter must not run for a truncated source stream")
+                null
+            })
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                engine.split(
+                    java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)),
+                    WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L,
+                    sourceStaging,
+                    output,
+                    16L
+                )
+            }
+            assertTrue(failure.message.orEmpty().contains("declared UDF file size"))
+            assertTrue(sourceStaging.listFiles().orEmpty().isEmpty())
+            assertTrue(output.listFiles().orEmpty().isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun rejectsNativeFailureAndRemovesPartialOutputs() {
         val root = Files.createTempDirectory("multitool-wim-test").toFile()
         try {
