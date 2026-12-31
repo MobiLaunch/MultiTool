@@ -120,6 +120,70 @@ object WindowsUsbMediaPreparer {
         }
     }
 
+    /**
+     * Replaces the ISO's oversized install.wim with native-generated SWM streams,
+     * preserving the original ISO catalog for every other Windows setup file.
+     */
+    fun prepareWithWimSplit(
+        catalog: Iso9660FileCatalog,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        stagedParts: List<StagedSource>,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+    ): Result {
+        return try {
+            val udfSizes = catalog.udfFileSizes()
+            prepareWithWimSplit(
+                catalog.sourceFiles(), targetBytes, logicalSectorBytes, stagedParts,
+                safetyReserveBytes, udfSizes
+            ).let { result ->
+                if (result is Result.Ready) result.copy(sourceCatalog = catalog) else result
+            }
+        } catch (failure: Exception) {
+            Result.Rejected("Windows ISO WIM split preparation failed safely: " +
+                (failure.message ?: failure.javaClass.simpleName))
+        }
+    }
+
+    /** Source-manifest overload used by deterministic tests and non-ISO callers. */
+    fun prepareWithWimSplit(
+        sourceFiles: List<WindowsFileCopyPlanner.SourceFile>,
+        targetBytes: Long,
+        logicalSectorBytes: Int,
+        stagedParts: List<StagedSource>,
+        safetyReserveBytes: Long = WindowsFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES,
+        udfFileSizes: Map<String, Long> = emptyMap()
+    ): Result {
+        val udfWim = udfFileSizes.entries.firstOrNull {
+            it.key.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
+        }?.value
+        val adjustedSources = sourceFiles.map { source ->
+            if (source.path.equals("SOURCES/INSTALL.WIM", true) &&
+                source.sizeBytes == WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES &&
+                udfWim != null && udfWim > WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES
+            ) source.copy(sizeBytes = udfWim) else source
+        }
+        val metadata = stagedParts.map { WindowsWimSplitManifest.Part(it.destinationPath, it.sizeBytes) }
+        val replacement = when (val result = WindowsWimSplitManifest.replaceInstallWim(adjustedSources, metadata)) {
+            is WindowsWimSplitManifest.Result.Ready -> result
+            is WindowsWimSplitManifest.Result.Rejected -> return Result.Rejected(result.reason)
+        }
+        val udfWithoutOriginalWim = udfFileSizes.filterKeys {
+            !it.replace('\\\\', '/').trim('/').equals("SOURCES/INSTALL.WIM", true)
+        }
+        return when (val prepared = prepare(
+            replacement.sourceFiles, targetBytes, logicalSectorBytes, safetyReserveBytes,
+            udfFileSizes = udfWithoutOriginalWim
+        )) {
+            is Result.Ready -> try {
+                prepared.withStagedWimParts(stagedParts)
+            } catch (failure: IllegalArgumentException) {
+                Result.Rejected(failure.message ?: "Staged WIM output does not match the Windows media manifest.")
+            }
+            else -> prepared
+        }
+    }
+
     fun prepare(
         sourceFiles: List<WindowsFileCopyPlanner.SourceFile>,
         targetBytes: Long,
