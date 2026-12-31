@@ -282,3 +282,12 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Add deterministic unit tests for single/multi-image x64, ARM64, mixed architectures, x86, missing metadata, and malformed native output.
 - [x] Extend the real WIM fixture and Android emulator instrumentation to exercise metadata inspection through the built native library before the split/rejoin test.
 - [ ] Stream and inspect both `sources/boot.wim` and `sources/install.wim`/`install.esd` from selected ISO media, then require setup and install image architecture compatibility at the final flash boundary.
+
+
+## Windows ISO setup-image architecture preflight
+
+- [x] Stage the actual `sources/boot.wim` plus exactly one `sources/install.wim` or `sources/install.esd` from the selected ISO into private app cache storage.
+- [x] Inspect every image record in both files through native wimlib; require all setup and install images to be x64 before the USB writer proceeds.
+- [x] Reject missing, ambiguous, truncated, mixed-architecture, ARM64, x86, and unreadable image metadata before destructive USB operations.
+- [x] Add unit tests for x64 acceptance, ARM64/mixed rejection, missing metadata, and WIM/ESD payload naming.
+- [ ] Add a reproducible end-to-end ISO fixture with real boot.wim/install.wim files and verify complete Windows USB media creation and boot behavior on physical UEFI hardware.
