@@ -147,10 +147,10 @@ object DiskImageInspector {
         val expectedEntriesCrc = b.getInt(88).toLong() and 0xffffffffL
         if (crc(backupEntries) != expectedEntriesCrc) return invalid("Backup GPT partition-entry array CRC32 does not match.")
         if (!primaryEntries.contentEquals(backupEntries)) return invalid("Primary and backup GPT partition-entry arrays differ.")
-        return primary.copy(
+        return BrunchImageValidator.classify(primary.copy(
             summary = primary.summary.replace("Valid primary GPT", "Valid primary and backup GPT"),
             warnings = primary.warnings.filterNot { it.contains("Backup GPT header LBA is outside") }
-        )
+        ))
     }
 
     private fun readAt(channel: FileChannel, position: Long, length: Int): ByteArray? {

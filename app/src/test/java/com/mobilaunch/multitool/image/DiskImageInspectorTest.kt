@@ -34,6 +34,34 @@ class DiskImageInspectorTest {
         assertEquals("ChromeOS kernel", report.partitions[1].type)
     }
 
+    @Test fun recognizesCompleteBrunchChromeOsDiskLayoutAsRawFlashable() {
+        val image = makeBrunchGptWithBackup()
+        val file = Files.createTempFile("multitool-brunch-gpt", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertTrue(report.summary + "; warnings=" + report.warnings, report.valid)
+                assertEquals("Brunch disk image", report.format)
+                assertEquals(true, report.rawUsbCompatible)
+                assertTrue(report.summary.contains("KERN/ROOT A/B/C"))
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
+    @Test fun genericChromeOsGptDoesNotGetMisclassifiedAsBrunch() {
+        val image = makeGptWithBackup()
+        val file = Files.createTempFile("multitool-generic-chromeos", ".img")
+        try {
+            Files.write(file, image)
+            FileChannel.open(file, StandardOpenOption.READ).use { channel ->
+                val report = DiskImageInspector.inspect(channel, image.size.toLong())
+                assertTrue(report.valid)
+                assertEquals("GPT", report.format)
+            }
+        } finally { Files.deleteIfExists(file) }
+    }
+
     @Test fun rejectsOverflowingGptEntryArrayLba() {
         val image = makeGpt()
         ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putLong(512 + 72, Long.MAX_VALUE)
@@ -192,6 +220,72 @@ class DiskImageInspectorTest {
         return image
     }
 
+
+    private fun makeBrunchGptWithBackup(): ByteArray {
+        val sectors = 256
+        val entryCount = 128
+        val entrySize = 128
+        val entryBytes = ByteArray(entryCount * entrySize)
+        val specs = listOf(
+            Triple("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "EFI-SYSTEM", 34L to 38L),
+            Triple("fe3a2a5d-4f32-41a7-b725-accc3285a309", "KERN-A", 39L to 42L),
+            Triple("3cb8e202-3b7e-47dd-8a3c-7ff2a13cfcec", "ROOT-A", 43L to 55L),
+            Triple("fe3a2a5d-4f32-41a7-b725-accc3285a309", "KERN-B", 56L to 59L),
+            Triple("3cb8e202-3b7e-47dd-8a3c-7ff2a13cfcec", "ROOT-B", 60L to 72L),
+            Triple("fe3a2a5d-4f32-41a7-b725-accc3285a309", "KERN-C", 73L to 76L),
+            Triple("3cb8e202-3b7e-47dd-8a3c-7ff2a13cfcec", "ROOT-C", 77L to 89L),
+            Triple("0fc63daf-8483-4772-8e79-3d69d8477de4", "STATE", 90L to 220L)
+        )
+        specs.forEachIndexed { index, spec ->
+            val offset = index * entrySize
+            putGuid(entryBytes, offset, spec.first)
+            putGuid(entryBytes, offset + 16, "10000000-0000-4000-8000-" + (index + 1).toString().padStart(12, '0'))
+            putBounds(entryBytes, offset, spec.third.first, spec.third.second)
+            val name = spec.second.toByteArray(Charsets.UTF_16LE)
+            System.arraycopy(name, 0, entryBytes, offset + 56, name.size)
+        }
+
+        val image = ByteArray(sectors * 512)
+        image[510] = 0x55
+        image[511] = 0xaa.toByte()
+        image[450] = 0xee.toByte()
+        ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN).putInt(454, 1).putInt(458, sectors - 1)
+
+        val diskGuid = "11111111-2222-4333-8444-555555555555"
+        System.arraycopy(entryBytes, 0, image, 2 * 512, entryBytes.size)
+        System.arraycopy(entryBytes, 0, image, 223 * 512, entryBytes.size)
+        val primary = ByteBuffer.wrap(image, 512, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        primary.put("EFI PART".toByteArray(Charsets.US_ASCII))
+        primary.putInt(8, 0x00010000)
+        primary.putInt(12, 92)
+        primary.putLong(24, 1L)
+        primary.putLong(32, (sectors - 1).toLong())
+        primary.putLong(40, 34L)
+        primary.putLong(48, 222L)
+        primary.putLong(72, 2L)
+        primary.putInt(80, entryCount)
+        primary.putInt(84, entrySize)
+        primary.putInt(88, CRC32().apply { update(entryBytes) }.value.toInt())
+        putGuid(image, 512 + 56, diskGuid)
+        refreshHeaderCrc(image, 512)
+
+        val backupOffset = (sectors - 1) * 512
+        val backup = ByteBuffer.wrap(image, backupOffset, 512).slice().order(ByteOrder.LITTLE_ENDIAN)
+        backup.put("EFI PART".toByteArray(Charsets.US_ASCII))
+        backup.putInt(8, 0x00010000)
+        backup.putInt(12, 92)
+        backup.putLong(24, (sectors - 1).toLong())
+        backup.putLong(32, 1L)
+        backup.putLong(40, 34L)
+        backup.putLong(48, 222L)
+        backup.putLong(72, 223L)
+        backup.putInt(80, entryCount)
+        backup.putInt(84, entrySize)
+        backup.putInt(88, CRC32().apply { update(entryBytes) }.value.toInt())
+        putGuid(image, backupOffset + 56, diskGuid)
+        refreshHeaderCrc(image, backupOffset)
+        return image
+    }
 
     private fun refreshHeaderCrc(image: ByteArray, offset: Int) {
         val size = ByteBuffer.wrap(image, offset, 512).slice().order(ByteOrder.LITTLE_ENDIAN).getInt(12)

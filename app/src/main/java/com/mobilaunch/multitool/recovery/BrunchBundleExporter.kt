@@ -65,9 +65,11 @@ and at least 20 GiB free in the output directory filesystem.
 Extract this ZIP completely. From the extracted folder run:
   sudo bash build-brunch-image.sh [output-image.img]
 
-The helper creates an image file only (16 GiB target image). It refuses to
-overwrite an existing output or write to a /dev device. To flash the finished
-image to USB later, select the .img in MultiTool and choose the USB target.
+The helper creates an image file only (16 GiB target image) and a matching
+SHA-256 sidecar manifest. It refuses to overwrite an existing output or write
+to a /dev device. To flash the finished image to USB later, select the .img in
+MultiTool and choose the USB target; MultiTool validates the ChromeOS GPT
+partition layout before allowing the raw write.
 
 Brunch targets compatible x86_64 UEFI PCs. Confirm hardware support upstream.
 Keep backups: installation can cause data loss if used on the wrong target.
@@ -91,6 +93,7 @@ Keep backups: installation can cause data loss if used on the wrong target.
         OUTPUT="@DOLLAR@(realpath -m -- "@DOLLAR@OUTPUT_INPUT")"
         [[ "@DOLLAR@OUTPUT" != /dev/* ]] || fail "Device paths are not allowed."
         [[ ! -e "@DOLLAR@OUTPUT" && ! -L "@DOLLAR@OUTPUT" ]] || fail "Output already exists; choose a new filename. Nothing was overwritten."
+        [[ ! -e "@DOLLAR@{OUTPUT}.sha256" && ! -L "@DOLLAR@{OUTPUT}.sha256" ]] || fail "Output checksum manifest already exists; choose a new filename."
         read -r _ _ _ AVAILABLE_KB _ < <(df -Pk "@DOLLAR@OUT_DIR" | tail -n 1)
         [[ "@DOLLAR@AVAILABLE_KB" =~ ^[0-9]+@DOLLAR@ ]] || fail "Could not determine free disk space."
         (( AVAILABLE_KB >= 20 * 1024 * 1024 )) || fail "At least 20 GiB free space is required in the output filesystem."
@@ -100,7 +103,9 @@ Keep backups: installation can cause data loss if used on the wrong target.
         [[ "@DOLLAR@answer" == "BUILD" ]] || fail "Cancelled by user."
         bash "@DOLLAR@SCRIPT_DIR/chromeos-install.sh" -src "@DOLLAR@SCRIPT_DIR/chromeos-recovery.bin" -dst "@DOLLAR@OUTPUT" -s 16
         [[ -s "@DOLLAR@OUTPUT" ]] || fail "The upstream installer did not produce a non-empty image."
+        sha256sum -- "@DOLLAR@OUTPUT" > "@DOLLAR@{OUTPUT}.sha256"
         echo "Brunch image created: @DOLLAR@OUTPUT"
+        echo "SHA-256 manifest created: @DOLLAR@{OUTPUT}.sha256"
         echo "Next: transfer the .img to MultiTool, select it, then flash it to a USB target after checking the target carefully."
     """.trimIndent().replace("@DOLLAR@", "$")
 }
