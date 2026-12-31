@@ -11,7 +11,7 @@ sed -i 's/-version-info 42:0:27/-avoid-version/' "$SOURCE_DIR/Makefile.in"
 cd "$SOURCE_DIR"
 BUILD_TRIPLET="$(CC=cc "$SOURCE_DIR/build-aux/config.guess")"
 echo "[wimlib] build triplet: $BUILD_TRIPLET; host triplet: $HOST_TRIPLET"
-printf 'int main(void) { return 0; }\\n' > "$OUTPUT_DIR/ndk-link-probe.c"
+printf '%s\n' 'int main(void) { return 0; }' > "$OUTPUT_DIR/ndk-link-probe.c"
 if ! "$CC" ${CFLAGS:-} ${LDFLAGS:-} -o "$OUTPUT_DIR/ndk-link-probe" "$OUTPUT_DIR/ndk-link-probe.c"; then
     echo "[wimlib] Android NDK compiler/linker probe failed." >&2
     exit 1
