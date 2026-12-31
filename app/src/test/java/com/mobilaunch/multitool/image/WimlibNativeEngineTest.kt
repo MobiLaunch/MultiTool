@@ -52,7 +52,7 @@ class WimlibNativeEngineTest {\n    private fun wimMagic() = byteArrayOf(0x4d, 0
                 fail("Native splitter must not run for a truncated source stream")
                 null
             })
-            val failure = assertThrows(IllegalArgumentException::class.java) {
+            val failure = assertThrows(java.io.EOFException::class.java) {
                 engine.split(
                     java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)),
                     WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES + 1L,
