@@ -91,18 +91,20 @@ object ChromeOsRecoveryCatalog {
         return fetchedAtEpochMs > 0L && age in 0L..FRESH_CACHE_MS
     }
 
-    private fun readCache(file: File): ChromeOsCatalogSnapshot? = try {
-        if (!file.isFile || file.length() !in 1..MAX_CATALOG_BYTES.toLong()) return null
-        val envelope = JSONObject(file.readText(Charsets.UTF_8))
-        if (envelope.optInt("schemaVersion", -1) != CACHE_SCHEMA_VERSION) return null
-        val fetchedAt = envelope.optLong("fetchedAtEpochMs", 0L)
-        if (fetchedAt <= 0L) return null
-        val entries = envelope.optJSONArray("entries") ?: return null
-        val images = parseCatalog(entries)
-        if (images.isEmpty()) return null
-        ChromeOsCatalogSnapshot(images, fetchedAt, fromCache = true, stale = true)
-    } catch (_: Exception) {
-        null
+    private fun readCache(file: File): ChromeOsCatalogSnapshot? {
+        return try {
+            if (!file.isFile || file.length() !in 1..MAX_CATALOG_BYTES.toLong()) return null
+            val envelope = JSONObject(file.readText(Charsets.UTF_8))
+            if (envelope.optInt("schemaVersion", -1) != CACHE_SCHEMA_VERSION) return null
+            val fetchedAt = envelope.optLong("fetchedAtEpochMs", 0L)
+            if (fetchedAt <= 0L) return null
+            val entries = envelope.optJSONArray("entries") ?: return null
+            val images = parseCatalog(entries)
+            if (images.isEmpty()) return null
+            ChromeOsCatalogSnapshot(images, fetchedAt, fromCache = true, stale = true)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun writeCache(file: File, bytes: ByteArray, fetchedAtEpochMs: Long) {
