@@ -59,4 +59,9 @@ for source in "$WORK"/input/*; do
     cmp "$source" "$WORK/applied/$(basename "$source")"
 done
 
+if [[ -n "${MULTITOOL_WIM_FIXTURE_OUTPUT:-}" ]]; then
+    mkdir -p "$(dirname "$MULTITOOL_WIM_FIXTURE_OUTPUT")"
+    cp "$WORK/install.wim" "$MULTITOOL_WIM_FIXTURE_OUTPUT"
+fi
+
 echo "PASS: captured a real WIM, split into ${#PARTS[@]} SWM parts, verified, rejoined, and extracted every payload byte-for-byte."
