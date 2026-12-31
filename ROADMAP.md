@@ -270,6 +270,6 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Inspect the standard UEFI fallback paths `EFI/BOOT/BOOTX64.EFI` and `EFI/BOOT/BOOTAA64.EFI` independently.
 - [x] Report x64, ARM64, multi-architecture, or unknown EFI-loader evidence without inferring architecture from the ISO filename or unrelated files.
 - [x] Add deterministic tests for case-insensitive paths, slash normalization, multi-architecture media, unknown loaders, and unrelated EFI paths.
-- [ ] Connect the detected architecture to the guided Windows profile and block target/ISO architecture mismatches before destructive writes.
+- [x] Connect the detected EFI-loader architecture to the guided Windows profile and repeat the match check at the destructive-write boundary; unknown, ARM64-only, and multi-architecture media are blocked pending deeper setup-image inspection.
 - [ ] Inspect Windows boot.wim and install.wim/install.esd metadata to confirm the actual setup image architecture; EFI loader presence alone is not sufficient proof.
 - [ ] Continue NTFS work only with a validated UEFI:NTFS bootloader asset, a real NTFS formatter/writer, and reproducible boot-chain tests. The current FAT32 workflow remains the only enabled Windows writer.

@@ -257,7 +257,13 @@ class MainActivity : ComponentActivity() {
                 firmware = windowsFirmware,
                 fileSystem = windowsFileSystem
             )
-            val windowsReadiness = WindowsInstallerWorkflow.evaluate(windowsSelection)
+            val inspectedWindowsArchitecture = imageInspection
+                ?.takeIf { it.format == "Windows ISO" }
+                ?.windowsArchitecture
+                ?: if (imageInspection?.format == "Windows ISO") {
+                    com.mobilaunch.multitool.image.WindowsIsoArchitectureDetector.Architecture.UNKNOWN
+                } else null
+            val windowsReadiness = WindowsInstallerWorkflow.evaluate(windowsSelection, inspectedWindowsArchitecture)
 
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -985,7 +991,9 @@ class MainActivity : ComponentActivity() {
                                                 "The selected image changed after inspection. Nothing was written; inspect the image again."
                                             }
                                             if (preflight.format == "Windows ISO") {
-                                                val readiness = WindowsInstallerWorkflow.evaluate(windowsSelection)
+                                                val detectedArchitecture = preflight.windowsArchitecture
+                                                    ?: com.mobilaunch.multitool.image.WindowsIsoArchitectureDetector.Architecture.UNKNOWN
+                                                val readiness = WindowsInstallerWorkflow.evaluate(windowsSelection, detectedArchitecture)
                                                 check(readiness is WindowsInstallerWorkflow.Readiness.Ready) {
                                                     (readiness as? WindowsInstallerWorkflow.Readiness.Blocked)?.reason ?: "Selected Windows media profile is not supported."
                                                 }
