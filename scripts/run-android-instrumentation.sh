@@ -3,13 +3,6 @@ set -uo pipefail
 
 mkdir -p app/build/android-test-diagnostics
 
-gradle assembleDebugAndroidTest
-build_status=$?
-if [ "$build_status" -ne 0 ]; then
-  echo "Android instrumentation APK build failed: $build_status"
-  exit "$build_status"
-fi
-
 adb wait-for-device
 
 # Emulator package-manager startup can briefly drop the ADB connection under CI
