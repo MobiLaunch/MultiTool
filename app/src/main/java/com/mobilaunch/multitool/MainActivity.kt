@@ -56,6 +56,7 @@ import com.mobilaunch.multitool.recovery.BrunchRelease
 import com.mobilaunch.multitool.recovery.BrunchHardwareProfile
 import com.mobilaunch.multitool.usb.UsbMassStorageWriter
 import com.mobilaunch.multitool.image.DiskImageInspector
+import com.mobilaunch.multitool.image.CompressedImageExpander
 import com.mobilaunch.multitool.image.SparseImageExpander
 import com.mobilaunch.multitool.image.SourceImageFingerprint
 import com.mobilaunch.multitool.image.Iso9660FileCatalog
@@ -919,8 +920,45 @@ class MainActivity : ComponentActivity() {
                                 status = "Opening USB device…"
                                 scope.launch(Dispatchers.IO) {
                                     var expandedSparseFile: File? = null
+                                    var expandedCompressedFile: File? = null
                                     try {
-                                        val initialInspection = inspectImageUri(uri, size)
+                                        val compressedFormat = detectCompressedImageFormat(uri)
+                                        val initialInspection = if (compressedFormat != null) {
+                                            DiskImageInspector.Report(
+                                                "Compressed " + compressedFormat.name,
+                                                true,
+                                                "Compressed raw image · will be expanded and inspected before USB access.",
+                                                emptyList(),
+                                                listOf("The expanded image will be checked before any destructive USB operation.")
+                                            )
+                                        } else inspectImageUri(uri, size)
+                                        if (compressedFormat != null) {
+                                            runOnUiThread { status = "Expanding compressed image into private staging storage…" }
+                                            val expanded = File.createTempFile("multitool-compressed-", ".img", cacheDir)
+                                            try {
+                                                val source = contentResolver.openInputStream(uri)
+                                                    ?: error("Could not reopen compressed image.")
+                                                val result = source.use { input ->
+                                                    expanded.outputStream().buffered().use { out ->
+                                                        CompressedImageExpander.expand(
+                                                            input, out,
+                                                            shouldCancel = { cancelRequested.get() },
+                                                            onProgress = { done ->
+                                                                runOnUiThread {
+                                                                    updateOperationMetrics(done, "Expanding compressed image")
+                                                                    status = "Expanding compressed image · " + formatBytes(done)
+                                                                }
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                                check(expanded.length() == result.expandedBytes) { "Expanded image size verification failed." }
+                                                expandedCompressedFile = expanded
+                                            } catch (t: Throwable) {
+                                                expanded.delete()
+                                                throw t
+                                            }
+                                        }
                                         if (initialInspection.format == "Android sparse") {
                                             runOnUiThread { status = "Expanding Android sparse image into a verified raw image…" }
                                             val expanded = File(cacheDir, "multitool-expanded-${System.currentTimeMillis()}.img")
@@ -949,17 +987,20 @@ class MainActivity : ComponentActivity() {
                                                 throw t
                                             }
                                         }
-                                        val preflight = expandedSparseFile?.let { expanded ->
+                                        val stagedRawImage = expandedCompressedFile ?: expandedSparseFile
+                                        val preflight = stagedRawImage?.let { expanded ->
                                             FileInputStream(expanded).channel.use { channel ->
                                                 DiskImageInspector.inspect(channel, expanded.length())
                                             }
                                         } ?: initialInspection
                                         if (!preflight.valid && preflight.format != "Unknown") {
                                             expandedSparseFile?.delete()
+                                            expandedCompressedFile?.delete()
                                             error("Flash blocked by image safety check: " + preflight.summary)
                                         }
                                         if (preflight.format == "Linux ISO" && preflight.rawUsbCompatible != true) {
                                             expandedSparseFile?.delete()
+                                            expandedCompressedFile?.delete()
                                             error("Raw USB writing is blocked: this Linux ISO has no validated hybrid MBR. El Torito optical boot files alone do not establish USB bootability. Use a hybrid USB image or wait for the dedicated partitioned Linux media workflow.")
                                         }
                                         if (preflight.format == "Unknown") {
@@ -980,7 +1021,8 @@ class MainActivity : ComponentActivity() {
                                             check(writer.capacity == expectedCapacity) {
                                                 "The USB target capacity or sector size changed after inspection. Nothing was written; inspect the drive again."
                                             }
-                                            check(preflight.format == "Windows ISO" || size <= writer.capacity.bytes) {
+                                            val effectiveImageSize = stagedRawImage?.length() ?: size
+                                            check(preflight.format == "Windows ISO" || effectiveImageSize <= writer.capacity.bytes) {
                                                 "The selected image no longer fits the inspected USB target."
                                             }
                                             // Recheck after all preflight/expansion work and immediately before opening the write stream.
@@ -1078,10 +1120,10 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             } else {
-                                                val writeInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                val writeInput = stagedRawImage?.let { FileInputStream(it) }
                                                     ?: contentResolver.openInputStream(uri)
                                                     ?: error("Could not reopen the selected image for writing.")
-                                                val writeSize = expandedSparseFile?.length() ?: size
+                                                val writeSize = effectiveImageSize
                                                 val written = writeInput.use {
                                                     writer.writeImage(it, writeSize, shouldCancel = { cancelRequested.get() }) { done, total ->
                                                         runOnUiThread {
@@ -1091,7 +1133,7 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     }
                                                 }
-                                                val verifyInput = expandedSparseFile?.let { FileInputStream(it) }
+                                                val verifyInput = stagedRawImage?.let { FileInputStream(it) }
                                                     ?: contentResolver.openInputStream(uri)
                                                     ?: error("Could not reopen the selected image for verification.")
                                                 val verified = verifyInput.use {
@@ -1109,6 +1151,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         expandedSparseFile?.delete()
+                                        expandedCompressedFile?.delete()
                                         runOnUiThread {
                                             progress = 1f
                                             persistFlashSession("completed", "Complete", summary, force = true)
@@ -1117,6 +1160,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     } catch (t: Throwable) {
                                         expandedSparseFile?.delete()
+                                        expandedCompressedFile?.delete()
                                         runOnUiThread {
                                             val cancelled = cancelRequested.get()
                                             val failureMessage = if (cancelled) {
@@ -1149,6 +1193,26 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun detectCompressedImageFormat(uri: Uri): CompressedImageExpander.Format? {
+        val signature = contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = ByteArray(6)
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = input.read(bytes, offset, bytes.size - offset)
+                if (count < 0) break
+                if (count > 0) offset += count
+            }
+            bytes.copyOf(offset)
+        } ?: error("Could not read the selected image header.")
+        return when {
+            signature.size >= 2 && signature[0] == 0x1f.toByte() && signature[1] == 0x8b.toByte() ->
+                CompressedImageExpander.Format.GZIP
+            signature.contentEquals(byteArrayOf(0xfd.toByte(), 0x37, 0x7a, 0x58, 0x5a, 0x00)) ->
+                CompressedImageExpander.Format.XZ
+            else -> null
         }
     }
 
