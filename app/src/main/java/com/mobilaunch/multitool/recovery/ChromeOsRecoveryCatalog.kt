@@ -71,7 +71,7 @@ object ChromeOsRecoveryCatalog {
             val images = parseCatalog(bytes)
             require(images.isNotEmpty()) { "Google recovery catalog did not contain any valid recovery entries." }
             val snapshot = ChromeOsCatalogSnapshot(images, nowEpochMs, fromCache = false, stale = false)
-            writeCache(cacheFile, bytes, nowEpochMs)
+            runCatching { writeCache(cacheFile, bytes, nowEpochMs) }
             snapshot
         } catch (failure: Exception) {
             if (cached != null) {
