@@ -31,6 +31,17 @@ object LinuxBootConfigAuditor {
                 ?: return Result.Rejected("Unsupported quoting in GRUB configuration at line ${index + 1}.")
             if (tokens.isEmpty()) continue
             val command = tokens.first().lowercase(Locale.ROOT)
+            val arguments = tokens.drop(1)
+            when (command) {
+                "search", "source", "configfile", "loopback", "insmod",
+                "cryptomount", "chainloader", "probe", "regexp" ->
+                    return Result.Rejected("GRUB command '$command' changes boot-device, module, or external-configuration dependencies that this static auditor cannot resolve (line ${index + 1}).")
+                "set" -> if (arguments.any { argument ->
+                    argument.substringBefore('=').lowercase(Locale.ROOT) in setOf("root", "prefix", "isofile", "iso_path")
+                }) {
+                    return Result.Rejected("GRUB root/prefix selection is dynamic or unsupported by this static auditor (line ${index + 1}).")
+                }
+            }
             val destination = when (command) {
                 "linux", "linuxefi", "linux16" -> kernels
                 "initrd", "initrdefi", "initrd16" -> initrds

@@ -38,4 +38,24 @@ class LinuxBootConfigAuditorTest {
             "search --file /casper/vmlinuz", files
         ) is LinuxBootConfigAuditor.Result.Rejected)
     }
+    @Test fun rejectsIndirectBootDependenciesThatCannotBeResolvedStatically() {
+        val configs = listOf(
+            "search --no-floppy --set=root --file /casper/vmlinuz",
+            "set root=(hd0,gpt1)",
+            "set prefix=(\$root)/boot/grub",
+            "insmod part_gpt",
+            "source /boot/grub/custom.cfg",
+            "configfile /boot/grub/other.cfg",
+            "loopback loop /images/rootfs.img"
+        )
+        for (config in configs) {
+            val result = LinuxBootConfigAuditor.audit(
+                config + "\\nlinux /casper/vmlinuz boot=casper\\ninitrd /casper/initrd",
+                files
+            )
+            assertTrue("Expected conservative rejection for: $config; got $result",
+                result is LinuxBootConfigAuditor.Result.Rejected)
+        }
+    }
+
 }
