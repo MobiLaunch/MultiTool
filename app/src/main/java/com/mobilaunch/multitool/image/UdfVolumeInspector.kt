@@ -1,5 +1,7 @@
 package com.mobilaunch.multitool.image
 
+import java.io.EOFException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -15,6 +17,9 @@ internal object UdfVolumeInspector {
     private const val MAX_DIRECTORY_BYTES = 64 * 1024 * 1024
     private const val MAX_FILE_DESCRIPTORS = 16384
     private const val MAX_DIRECTORY_DEPTH = 12
+
+    data class AllocationExtent(val imageOffset: Long?, val lengthBytes: Long, val inlineBytes: ByteArray? = null)
+    data class UdfFileEntry(val path: String, val sizeBytes: Long, val extents: List<AllocationExtent>)
 
     data class Result(
         val detected: Boolean,
@@ -192,13 +197,13 @@ internal object UdfVolumeInspector {
      * Reads descriptor records using the volume's logical block size. Type-2
      * virtual, sparable, and metadata maps are classified but not traversed.
      */
-    fun inspectFiles(channel: FileChannel, imageSize: Long, volume: Result): Map<String, Long> {
+    fun inspectFiles(channel: FileChannel, imageSize: Long, volume: Result): Map<String, UdfFileEntry> {
         val blockSize = volume.logicalBlockSize ?: return emptyMap()
         val rootOffset = volume.rootDirectoryOffset ?: return emptyMap()
         val rootPartitionStart = volume.partitionStart ?: return emptyMap()
         val rootPartitionLength = volume.partitionLength ?: return emptyMap()
         val rootPartitionReference = volume.rootPartitionReference ?: return emptyMap()
-        val files = linkedMapOf<String, Long>()
+        val files = linkedMapOf<String, UdfFileEntry>()
         val partitionMappings = volume.partitionMappings.ifEmpty {
             mapOf(rootPartitionReference to PartitionLocation(rootPartitionStart, rootPartitionLength))
         }
@@ -244,7 +249,7 @@ internal object UdfVolumeInspector {
             }
 
             if ((entry[27].toInt() and 255) != 4) {
-                if (parent.isNotEmpty()) files[parent] = informationLength
+                if (parent.isNotEmpty()) files[parent] = UdfFileEntry(parent, informationLength, allocationExtentsForEntry(channel, imageSize, entry, blockSize, currentPartitionReference, partitionMappings).orEmpty())
                 continue
             }
             val directoryBytes = content ?: continue
@@ -287,7 +292,7 @@ internal object UdfVolumeInspector {
                                     if (child != null) {
                                         val childTag = u16(child, 0)
                                         if ((childTag == 261 || childTag == 266) && validTag(child, childTag)) {
-                                            u64(child, 56)?.let { files[path] = it }
+                                            u64(child, 56)?.let { size -> files[path] = UdfFileEntry(path, size, allocationExtentsForEntry(channel, imageSize, child, blockSize, icbPartition, partitionMappings).orEmpty()) }
                                         }
                                     }
                                 }
@@ -346,6 +351,154 @@ internal object UdfVolumeInspector {
             }
         }
         return null
+    }
+
+    private fun allocationExtentsForEntry(
+        channel: FileChannel, imageSize: Long, entry: ByteArray, blockSize: Int,
+        partitionReference: Int, partitionMappings: Map<Int, PartitionLocation>
+    ): List<AllocationExtent>? {
+        val tagId = u16(entry, 0)
+        if ((tagId != 261 && tagId != 266) || !validTag(entry, tagId)) return null
+        val allocationType = u16(entry, 34) and 0x7
+        val informationLength = u64(entry, 56) ?: return null
+        if (informationLength == 0L) return emptyList()
+        val extended = tagId == 266
+        val eaLength = u32(entry, if (extended) 208 else 168)
+        val allocationLength = u32(entry, if (extended) 212 else 172)
+        val dataOffset = if (extended) 216 else 176
+        if (eaLength > entry.size.toLong() || allocationLength > MAX_DIRECTORY_BYTES.toLong()) return null
+        val start = dataOffset.toLong() + eaLength
+        if (start > entry.size || allocationLength > entry.size - start) return null
+        return when (allocationType) {
+            3 -> if (informationLength > allocationLength || informationLength > Int.MAX_VALUE) null
+                else listOf(AllocationExtent(null, informationLength, entry.copyOfRange(start.toInt(), (start + informationLength).toInt())))
+            0, 1 -> readAllocationExtents(channel, imageSize, entry, start.toInt(), allocationLength.toInt(),
+                allocationType, blockSize, partitionReference, informationLength, partitionMappings)
+            else -> null
+        }
+    }
+
+    internal fun readAllocationExtents(
+        channel: FileChannel, imageSize: Long, entry: ByteArray, offset: Int, length: Int,
+        allocationType: Int, blockSize: Int, partitionReference: Int, informationLength: Long,
+        partitionMappings: Map<Int, PartitionLocation>
+    ): List<AllocationExtent>? {
+        if (informationLength < 0L || blockSize <= 0 || allocationType !in 0..1) return null
+        if (informationLength == 0L) return emptyList()
+        val descriptorSize = if (allocationType == 0) 8 else 16
+        if (length % descriptorSize != 0) return null
+        data class Segment(val bytes: ByteArray, val offset: Int, val length: Int, val partitionReference: Int)
+        val segments = mutableListOf(Segment(entry, offset, length, partitionReference))
+        val visited = mutableSetOf<Pair<Int, Long>>()
+        val output = mutableListOf<AllocationExtent>()
+        var covered = 0L
+        var segmentIndex = 0
+        var continuations = 0
+        while (segmentIndex < segments.size && covered < informationLength) {
+            val segment = segments[segmentIndex]
+            if (segment.offset < 0 || segment.length < 0 || segment.offset > segment.bytes.size - segment.length ||
+                segment.length % descriptorSize != 0) return null
+            var cursor = segment.offset
+            val end = segment.offset + segment.length
+            var continued = false
+            while (cursor < end && covered < informationLength) {
+                val raw = u32(segment.bytes, cursor)
+                val extentLength = raw and 0x3fffffffL
+                val flags = (raw ushr 30).toInt()
+                if (extentLength == 0L) break
+                val block = u32(segment.bytes, cursor + 4)
+                val reference = if (allocationType == 1) u16(segment.bytes, cursor + 8) else segment.partitionReference
+                val partition = partitionMappings[reference] ?: return null
+                if (block >= partition.length) return null
+                if (flags == 3) {
+                    if (++continuations > 64 || !visited.add(reference to block) || extentLength < 24L ||
+                        extentLength > blockSize.toLong()) return null
+                    val absBlock = try { Math.addExact(partition.start, block) } catch (_: ArithmeticException) { return null }
+                    if (absBlock > Long.MAX_VALUE / blockSize) return null
+                    val absOffset = absBlock * blockSize
+                    if (absOffset > imageSize || blockSize.toLong() > imageSize - absOffset) return null
+                    val aed = readAt(channel, absOffset, blockSize) ?: return null
+                    if (!validTag(aed, 258) || u32(aed, 12) != block) return null
+                    val allocationBytes = u32(aed, 20)
+                    if (allocationBytes > (blockSize - 24).toLong() || allocationBytes + 24L > extentLength ||
+                        allocationBytes % descriptorSize != 0L) return null
+                    segments.add(segmentIndex + 1, Segment(aed, 24, allocationBytes.toInt(), reference))
+                    continued = true
+                    break
+                }
+                if (flags !in 0..2) return null
+                val partitionBytes = try { Math.multiplyExact(partition.length - block, blockSize.toLong()) }
+                    catch (_: ArithmeticException) { return null }
+                if (extentLength > partitionBytes) return null
+                val count = minOf(extentLength, informationLength - covered)
+                val imageOffset = if (flags == 0) {
+                    val absBlock = try { Math.addExact(partition.start, block) } catch (_: ArithmeticException) { return null }
+                    if (absBlock > Long.MAX_VALUE / blockSize) return null
+                    val abs = absBlock * blockSize
+                    if (abs > imageSize || count > imageSize - abs) return null
+                    abs
+                } else null
+                output += AllocationExtent(imageOffset, count)
+                covered = try { Math.addExact(covered, count) } catch (_: ArithmeticException) { return null }
+                cursor += descriptorSize
+            }
+            segmentIndex++
+            if (continued) continue
+        }
+        return if (covered == informationLength) output else null
+    }
+
+    fun openFile(channel: FileChannel, file: UdfFileEntry): InputStream {
+        val total = file.extents.fold(0L) { sum, extent -> Math.addExact(sum, extent.lengthBytes) }
+        require(total == file.sizeBytes) { "UDF allocation extents do not cover ${file.path}." }
+        for (extent in file.extents) {
+            require(extent.lengthBytes >= 0L)
+            if (extent.inlineBytes != null) require(extent.inlineBytes.size.toLong() >= extent.lengthBytes)
+            else if (extent.imageOffset != null) require(extent.imageOffset >= 0L &&
+                extent.imageOffset <= channel.size() && extent.lengthBytes <= channel.size() - extent.imageOffset) {
+                "UDF extent exceeds the inspected image: ${file.path}."
+            }
+        }
+        return object : InputStream() {
+            private var extentIndex = 0
+            private var extentPosition = 0L
+            private var filePosition = 0L
+            override fun read(): Int {
+                val one = ByteArray(1)
+                val n = read(one, 0, 1)
+                return if (n < 0) -1 else one[0].toInt() and 255
+            }
+            override fun read(target: ByteArray, offset: Int, length: Int): Int {
+                if (offset < 0 || length < 0 || length > target.size - offset) throw IndexOutOfBoundsException()
+                if (length == 0) return 0
+                if (filePosition >= file.sizeBytes) return -1
+                var written = 0
+                while (written < length && filePosition < file.sizeBytes) {
+                    val extent = file.extents.getOrNull(extentIndex) ?: throw EOFException("UDF extent chain ended early.")
+                    val remaining = extent.lengthBytes - extentPosition
+                    if (remaining <= 0L) { extentIndex++; extentPosition = 0L; continue }
+                    val count = minOf((length - written).toLong(), remaining).toInt()
+                    when {
+                        extent.inlineBytes != null -> System.arraycopy(extent.inlineBytes, extentPosition.toInt(), target, offset + written, count)
+                        extent.imageOffset != null -> {
+                            val buffer = ByteBuffer.wrap(target, offset + written, count)
+                            var position = Math.addExact(extent.imageOffset, extentPosition)
+                            while (buffer.hasRemaining()) {
+                                val n = channel.read(buffer, position)
+                                if (n <= 0) throw EOFException("UDF recorded extent ended early.")
+                                position = Math.addExact(position, n.toLong())
+                            }
+                        }
+                        else -> java.util.Arrays.fill(target, offset + written, offset + written + count, 0.toByte())
+                    }
+                    written += count
+                    extentPosition += count.toLong()
+                    filePosition += count.toLong()
+                }
+                return written
+            }
+            override fun available(): Int = minOf(Int.MAX_VALUE.toLong(), file.sizeBytes - filePosition).toInt()
+        }
     }
 
     private fun readAllocatedData(
