@@ -32,7 +32,7 @@ class LinuxBootConfigAuditorTest {
             "linux /casper/not-present\ninitrd /casper/initrd", files
         ) is LinuxBootConfigAuditor.Result.Rejected)
         assertTrue(LinuxBootConfigAuditor.audit(
-            "linux (\\$root)/casper/vmlinuz\ninitrd /casper/initrd", files
+            "linux (\$root)/casper/vmlinuz\ninitrd /casper/initrd", files
         ) is LinuxBootConfigAuditor.Result.Rejected)
         assertTrue(LinuxBootConfigAuditor.audit(
             "search --file /casper/vmlinuz", files

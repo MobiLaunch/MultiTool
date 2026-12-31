@@ -23,7 +23,8 @@ object LinuxInstallerWorkflow {
         sourceFiles: List<LinuxFileCopyPlanner.SourceFile>,
         targetBytes: Long,
         selection: Selection = Selection(),
-        safetyReserveBytes: Long = LinuxFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES
+        safetyReserveBytes: Long = LinuxFileCopyPlanner.DEFAULT_SAFETY_RESERVE_BYTES,
+        bootConfigurationContents: Map<String, String> = emptyMap()
     ): Readiness {
         if (selection.firmware != Firmware.UEFI) {
             return Readiness.Blocked("Legacy BIOS file-copy media is not enabled until its bootloader installation and configuration can be reproduced and tested.")
@@ -47,6 +48,18 @@ object LinuxInstallerWorkflow {
             return Readiness.Blocked("The file manifest does not contain EFI/BOOT/BOOTX64.EFI.")
         }
 
+
+        val grubConfig = sourceFiles.firstOrNull {
+            it.path.replace('\\', '/').equals("boot/grub/grub.cfg", ignoreCase = true)
+        } ?: return Readiness.Blocked("The initial file-copy workflow currently requires boot/grub/grub.cfg; other boot configuration formats are not yet audited.")
+        val configText = bootConfigurationContents.entries.firstOrNull {
+            it.key.replace('\\', '/').equals(grubConfig.path.replace('\\', '/'), ignoreCase = true)
+        }?.value ?: return Readiness.Blocked("GRUB configuration contents were not supplied for a dependency audit.")
+        when (val audit = LinuxBootConfigAuditor.audit(configText, sourceFiles)) {
+            is LinuxBootConfigAuditor.Result.Rejected -> return Readiness.Blocked(audit.reason)
+            is LinuxBootConfigAuditor.Result.Valid -> Unit
+        }
+
         return when (val result = LinuxFileCopyPlanner.plan(
             sourceFiles = sourceFiles,
             targetBytes = targetBytes,
@@ -55,7 +68,7 @@ object LinuxInstallerWorkflow {
             is LinuxFileCopyPlanner.Result.Rejected -> Readiness.Blocked(result.reason)
             is LinuxFileCopyPlanner.Result.Ready -> Readiness.Ready(
                 result.plan,
-                profile.family.displayName + " · x64 UEFI · FAT32 file-copy preflight passed. bootloader/configuration reproduction and real-media boot testing are still required."
+                profile.family.displayName + " · x64 UEFI · GRUB kernel/initrd references resolve in the FAT32 manifest. Bootloader/configuration reproduction and real-media boot testing are still required."
             )
         }
     }

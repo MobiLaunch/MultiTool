@@ -20,12 +20,31 @@ class LinuxInstallerWorkflowTest {
     @Test fun permitsOnlyCompleteX64UefiEvidenceAndFittingManifest() {
         val result = LinuxInstallerWorkflow.evaluate(
             ubuntu, files, 16L * 1024L * 1024L,
-            safetyReserveBytes = 0L
+            safetyReserveBytes = 0L,
+            bootConfigurationContents = mapOf("boot/grub/grub.cfg" to "linux /casper/vmlinuz boot=casper\\ninitrd /casper/initrd")
         )
         assertTrue("Unexpected result: $result", result is LinuxInstallerWorkflow.Readiness.Ready)
         val ready = result as LinuxInstallerWorkflow.Readiness.Ready
         assertTrue(ready.summary.contains("Ubuntu-family"))
-        assertTrue(ready.summary.contains("bootloader/configuration reproduction"))
+        assertTrue(ready.summary.contains("GRUB kernel/initrd references resolve"))
+    }
+
+
+    @Test fun blocksMissingOrUnresolvedGrubConfigurationDependencies() {
+        val noConfigText = LinuxInstallerWorkflow.evaluate(
+            ubuntu, files, 16L * 1024L * 1024L, safetyReserveBytes = 0L
+        )
+        val missingKernel = LinuxInstallerWorkflow.evaluate(
+            ubuntu, files, 16L * 1024L * 1024L,
+            safetyReserveBytes = 0L,
+            bootConfigurationContents = mapOf("boot/grub/grub.cfg" to "linux /casper/missing-vmlinuz boot=casper\ninitrd /casper/initrd")
+        )
+        val dynamicPath = LinuxBootConfigAuditor.audit(
+            "linux (\$root)/casper/vmlinuz\ninitrd /casper/initrd", files
+        )
+        assertTrue(noConfigText is LinuxInstallerWorkflow.Readiness.Blocked)
+        assertTrue(missingKernel is LinuxInstallerWorkflow.Readiness.Blocked)
+        assertTrue(dynamicPath is LinuxBootConfigAuditor.Result.Rejected)
     }
 
     @Test fun blocksLegacyBiosAndArm64UntilDedicatedBootPathsExist() {
