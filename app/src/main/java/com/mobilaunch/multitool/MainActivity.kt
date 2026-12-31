@@ -62,6 +62,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
     private var permissionCallback: ((UsbDevice?) -> Unit)? = null
     private var activeOperationCancel: AtomicBoolean? = null
+    private var activeOperationDeviceName: String? = null
+
+    private val usbDetachReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+            val detached = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
+            if (detached.deviceName == activeOperationDeviceName) {
+                // The writer observes this between bounded transfers, flushes best-effort,
+                // and closes its connection through use/finally.
+                activeOperationCancel?.set(true)
+            }
+        }
+    }
 
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -83,6 +96,13 @@ class MainActivity : ComponentActivity() {
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(permissionReceiver, filter)
+        }
+        val detachFilter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(usbDetachReceiver, detachFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(usbDetachReceiver, detachFilter)
         }
 
         setContent {
@@ -539,6 +559,7 @@ class MainActivity : ComponentActivity() {
                                     expectedVendorId == null || expectedProductId == null || expectedCapacity == null || size == null || expectedFingerprint == null) return@Button
                                 cancelRequested.set(false)
                                 activeOperationCancel = cancelRequested
+                                activeOperationDeviceName = targetName
                                 isWriting = true
                                 progress = 0f
                                 status = "Opening USB device…"
@@ -723,7 +744,10 @@ class MainActivity : ComponentActivity() {
                                             isWriting = false
                                         }
                                     } finally {
-                                        if (activeOperationCancel === cancelRequested) activeOperationCancel = null
+                                        if (activeOperationCancel === cancelRequested) {
+                                            activeOperationCancel = null
+                                            activeOperationDeviceName = null
+                                        }
                                     }
                                 }
                             }) { Text(if (imageInspection?.format == "Windows ISO") "Create UEFI installer" else "Erase and write") }
@@ -756,6 +780,7 @@ class MainActivity : ComponentActivity() {
         // Activity teardown must request cancellation; the writer checks between bounded USB transfers.
         activeOperationCancel?.set(true)
         try { unregisterReceiver(permissionReceiver) } catch (_: IllegalArgumentException) { }
+        try { unregisterReceiver(usbDetachReceiver) } catch (_: IllegalArgumentException) { }
         super.onDestroy()
     }
 
