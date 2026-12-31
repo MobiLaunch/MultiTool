@@ -28,27 +28,50 @@ class Iso9660FileCatalog private constructor(
         val sizeAmbiguous: Boolean = false
     )
 
-    /** Returns independently discovered UDF file sizes for ISO-bridge cross-checks. */
-    fun udfFileSizes(): Map<String, Long> {
+    private val udfEntries: Map<String, UdfVolumeInspector.UdfFileEntry> by lazy {
         val volume = UdfVolumeInspector.inspect(channel, imageSize)
-        return if (volume.fileSetDescriptorOffset != null && volume.rootDirectoryOffset != null) {
+        if (volume.fileSetDescriptorOffset != null && volume.rootDirectoryOffset != null) {
             UdfVolumeInspector.inspectFiles(channel, imageSize, volume)
         } else emptyMap()
     }
 
-    fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
-        val unsupported = files.filter { it.interleaved || it.multiExtent || !it.extentInBounds || it.sizeAmbiguous }
-        require(unsupported.isEmpty()) {
-            "ISO contains files with unsupported interleaved or multi-extent layouts; refusing to build an incomplete manifest."
+    private val udfEntriesByPath: Map<String, UdfVolumeInspector.UdfFileEntry> by lazy {
+        val result = linkedMapOf<String, UdfVolumeInspector.UdfFileEntry>()
+        for (entry in udfEntries.values) {
+            require(result.putIfAbsent(normalizePath(entry.path), entry) == null) {
+                "UDF metadata contains duplicate case-insensitive paths: ${entry.path}."
+            }
         }
-        return files.map { WindowsFileCopyPlanner.SourceFile(it.path, it.sizeBytes) }
+        result
     }
 
-    /** Opens a bounded stream directly over the original ISO file extent. */
+    /** Returns independently discovered UDF file sizes for ISO-bridge cross-checks. */
+    fun udfFileSizes(): Map<String, Long> = udfEntries.mapValues { it.value.sizeBytes }
+
+    fun sourceFiles(): List<WindowsFileCopyPlanner.SourceFile> {
+        val unsupported = files.filter { entry ->
+            entry.interleaved || entry.multiExtent || !entry.extentInBounds ||
+                (entry.sizeAmbiguous && !hasReadableUdfEntry(entry.path))
+        }
+        require(unsupported.isEmpty()) {
+            "ISO contains unsupported interleaved/multi-extent files or ambiguous sizes without readable UDF extents."
+        }
+        return files.map { entry ->
+            val udf = if (entry.sizeAmbiguous) udfEntriesByPath[normalizePath(entry.path)] else null
+            WindowsFileCopyPlanner.SourceFile(entry.path, udf?.sizeBytes ?: entry.sizeBytes)
+        }
+    }
+
+    /** Opens ordinary ISO extents or independently validated UDF allocation extents. */
     fun open(path: String): InputStream {
-        val entry = files.singleOrNull { it.path.equals(path.replace('\\', '/'), true) }
-            ?: throw IllegalArgumentException("ISO source file was not found uniquely: $path")
-        require(!entry.interleaved && !entry.multiExtent && entry.extentInBounds && !entry.sizeAmbiguous) {
+        val normalized = normalizePath(path)
+        val entry = files.singleOrNull { normalizePath(it.path) == normalized }
+        if (entry == null || entry.sizeAmbiguous) {
+            val udf = udfEntriesByPath[normalized]
+                ?: throw IllegalArgumentException("ISO/UDF source file was not found uniquely: $path")
+            return UdfVolumeInspector.openFile(channel, udf)
+        }
+        require(!entry.interleaved && !entry.multiExtent && entry.extentInBounds) {
             "ISO source uses an unsupported interleaved or multi-extent layout: ${entry.path}."
         }
         val start = Math.multiplyExact(entry.extentLba, SECTOR.toLong())
@@ -81,6 +104,18 @@ class Iso9660FileCatalog private constructor(
             override fun available(): Int = minOf(Int.MAX_VALUE.toLong(), entry.sizeBytes - position).toInt()
         }
     }
+
+    private fun hasReadableUdfEntry(path: String): Boolean {
+        val entry = udfEntriesByPath[normalizePath(path)] ?: return false
+        if (entry.sizeBytes == 0L) return entry.extents.isEmpty()
+        val total = runCatching {
+            entry.extents.fold(0L) { sum, extent -> Math.addExact(sum, extent.lengthBytes) }
+        }.getOrNull()
+        return total == entry.sizeBytes
+    }
+
+    private fun normalizePath(path: String): String =
+        path.replace('\\', '/').trim('/').lowercase(Locale.ROOT)
 
     companion object {
         private const val SECTOR = 2048
