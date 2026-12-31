@@ -25,7 +25,7 @@ for index in $(seq 1 8); do
     head -c 524288 /dev/urandom > "$WORK/input/payload-${index}.bin"
 done
 
-"$WIM" capture "$WORK/input" "$WORK/install.wim" "MultiTool split smoke" --compress=none --check
+"$WIM" capture "$WORK/input" "$WORK/install.wim" "MultiTool split smoke" --compress=none --check --image-property WINDOWS/ARCH=9
 "$WIM" split "$WORK/install.wim" "$WORK/split/INSTALL.SWM" 1 --check
 shopt -s nullglob
 PARTS=("$WORK"/split/INSTALL*.SWM)
