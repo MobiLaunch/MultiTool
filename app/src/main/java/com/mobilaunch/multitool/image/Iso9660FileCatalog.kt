@@ -32,7 +32,7 @@ class Iso9660FileCatalog private constructor(
         val volume = UdfVolumeInspector.inspect(channel, imageSize)
         if (volume.fileSetDescriptorOffset != null && volume.rootDirectoryOffset != null) {
             UdfVolumeInspector.inspectFiles(channel, imageSize, volume)
-        } else emptyMap()
+        } else emptyMap<String, UdfVolumeInspector.UdfFileEntry>()
     }
 
     private val udfEntriesByPath: Map<String, UdfVolumeInspector.UdfFileEntry> by lazy {
