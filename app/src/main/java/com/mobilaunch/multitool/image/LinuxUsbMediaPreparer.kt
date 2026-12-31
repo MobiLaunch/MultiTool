@@ -58,7 +58,7 @@ object LinuxUsbMediaPreparer {
             val config = readConfiguration(catalog.open(grubConfigs.single().path), 1024 * 1024)
             val grubConfigContents = linkedMapOf(grubConfigs.single().path to config)
             val additionalConfigs = sourceFiles.filter {
-                val path = it.path.replace('\\\\', '/')
+                val path = it.path.replace('\\', '/')
                 (path.substringAfterLast('/').equals("grub.cfg", true) ||
                     path.substringAfterLast('/').equals("grub.conf", true)) &&
                     !path.equals(grubConfigs.single().path, true)
