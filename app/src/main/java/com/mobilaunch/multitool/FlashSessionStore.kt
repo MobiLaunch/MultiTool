@@ -132,10 +132,15 @@ internal class FlashSessionStore(private val file: File, private val maxHistory:
 
     private fun trimHistory() {
         val records = historyDirectory.listFiles()
+            ?.asSequence()
             ?.filter { it.isFile && it.extension == "properties" }
-            ?.sortedByDescending { it.lastModified() }
+            ?.mapNotNull { candidate ->
+                readRecord(candidate)?.let { candidate to it.updatedAtEpochMs }
+            }
+            ?.sortedByDescending { it.second }
+            ?.toList()
             ?: return
-        records.drop(maxHistory.coerceAtLeast(1)).forEach { it.delete() }
+        records.drop(maxHistory.coerceAtLeast(1)).forEach { (file, _) -> file.delete() }
     }
 
     companion object {
