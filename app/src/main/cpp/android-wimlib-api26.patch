@@ -1,6 +1,6 @@
 --- a/src/reference.c
 +++ b/src/reference.c
-@@
+@@ -175,6 +175,12 @@
  static int
  reference_resource_glob(struct reference_info *info,
  			const tchar *refglob, int open_flags)
@@ -14,7 +14,11 @@
 +#else
  	int ret;
  	glob_t globbuf;
-@@
+@@ -204,5 +210,6 @@
+ 			       (const tchar * const *)globbuf.gl_pathv,
+ 			       globbuf.gl_pathc,
+ 			       open_flags);
+ 	globfree(&globbuf);
  	return ret;
 +#endif
  }
