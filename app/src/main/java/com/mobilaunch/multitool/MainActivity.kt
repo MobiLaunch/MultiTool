@@ -1004,6 +1004,21 @@ class MainActivity : ComponentActivity() {
                                                     val stagingRoot = File(cacheDir, "multitool-wim-${System.nanoTime()}")
                                                     check(stagingRoot.mkdirs()) { "Could not create temporary Windows WIM staging storage." }
                                                     try {
+                                                        runOnUiThread { status = "Verifying Windows setup and install image architectures…" }
+                                                        when (val verification = com.mobilaunch.multitool.image.WindowsIsoWimPreflight.inspect(
+                                                            catalog, File(stagingRoot, "architecture"),
+                                                            shouldCancel = { cancelRequested.get() },
+                                                            onProgress = { done, total ->
+                                                                runOnUiThread {
+                                                                    val fraction = if (total > 0L) done.toFloat() / total.toFloat() else 0f
+                                                                    progress = 0.01f + 0.04f * fraction.coerceIn(0f, 1f)
+                                                                    status = "Inspecting Windows setup images · " + formatBytes(done) + " of " + formatBytes(total)
+                                                                }
+                                                            }
+                                                        )) {
+                                                            is com.mobilaunch.multitool.image.WindowsIsoWimPreflight.Result.Ready -> Unit
+                                                            is com.mobilaunch.multitool.image.WindowsIsoWimPreflight.Result.Rejected -> error(verification.reason)
+                                                        }
                                                         runOnUiThread { status = "Preparing Windows installer · splitting large install.wim if required…" }
                                                         val prepared = when (val plan = WindowsUsbMediaPreparer.prepareWithNativeWimSplit(
                                                             catalog, writer.capacity.bytes, writer.capacity.blockSize,
