@@ -23,7 +23,9 @@ class LinuxInstallerWorkflowTest {
             safetyReserveBytes = 0L
         )
         assertTrue("Unexpected result: $result", result is LinuxInstallerWorkflow.Readiness.Ready)
-        assertTrue((result as LinuxInstallerWorkflow.Readiness.Ready).summary.contains("bootloader/configuration reproduction"))
+        val ready = result as LinuxInstallerWorkflow.Readiness.Ready
+        assertTrue(ready.summary.contains("Ubuntu-family"))
+        assertTrue(ready.summary.contains("bootloader/configuration reproduction"))
     }
 
     @Test fun blocksLegacyBiosAndArm64UntilDedicatedBootPathsExist() {

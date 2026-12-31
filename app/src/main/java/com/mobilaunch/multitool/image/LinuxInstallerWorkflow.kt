@@ -55,7 +55,7 @@ object LinuxInstallerWorkflow {
             is LinuxFileCopyPlanner.Result.Rejected -> Readiness.Blocked(result.reason)
             is LinuxFileCopyPlanner.Result.Ready -> Readiness.Ready(
                 result.plan,
-                "\${profile.family.displayName} · x64 UEFI · FAT32 file-copy preflight passed. Bootloader/configuration reproduction and real-media boot testing are still required."
+                profile.family.displayName + " · x64 UEFI · FAT32 file-copy preflight passed. bootloader/configuration reproduction and real-media boot testing are still required."
             )
         }
     }

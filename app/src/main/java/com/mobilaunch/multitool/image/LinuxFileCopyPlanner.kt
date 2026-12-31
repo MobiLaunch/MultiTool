@@ -48,9 +48,11 @@ object LinuxFileCopyPlanner {
         var payload = 0L
 
         for (source in sourceFiles) {
-            if (source.sizeBytes < 0L) return Result.Rejected("File size cannot be negative: \${source.path}")
+            if (source.sizeBytes < 0L) {
+                return Result.Rejected("File size cannot be negative: " + source.path)
+            }
             val path = normalizePath(source.path)
-                ?: return Result.Rejected("Unsafe or unsupported Linux ISO path: \${source.path}")
+                ?: return Result.Rejected("Unsafe or unsupported Linux ISO path: " + source.path)
             val key = path.lowercase(Locale.ROOT)
             if (!seen.add(key)) {
                 return Result.Rejected("FAT32 cannot represent case-insensitive duplicate paths safely: $path")
