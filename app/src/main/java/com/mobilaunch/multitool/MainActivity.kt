@@ -132,6 +132,34 @@ class MainActivity : ComponentActivity() {
             var lastPersistedStage by remember { mutableStateOf("") }
             val flashSessionStore = remember { FlashSessionStore(File(filesDir, "flash-session.properties")) }
             var lastFlashSession by remember { mutableStateOf(flashSessionStore.load()) }
+            var flashHistory by remember { mutableStateOf(flashSessionStore.loadHistory()) }
+
+            fun buildFlashDiagnosticReport(): String {
+                val sessions = flashHistory
+                return buildString {
+                    appendLine("MultiTool USB operation diagnostics")
+                    appendLine("App version: " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+                    appendLine("Android: " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")")
+                    appendLine("Generated: " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }.format(java.util.Date()))
+                    appendLine("Stored operations: " + sessions.size)
+                    appendLine("USB serial numbers, document URIs and private file paths are not included.")
+                    sessions.forEachIndexed { index, session ->
+                        appendLine()
+                        appendLine("Operation " + (index + 1))
+                        appendLine("Started: " + session.startedAtEpochMs)
+                        appendLine("Updated: " + session.updatedAtEpochMs)
+                        appendLine("Result: " + session.state)
+                        appendLine("Stage: " + session.stage)
+                        appendLine("Source: " + session.sourceName)
+                        appendLine("Target: " + session.targetName)
+                        appendLine("Bytes processed: " + session.bytesProcessed)
+                        appendLine("Average bytes/second: " + session.bytesPerSecond)
+                        appendLine("Details: " + session.message)
+                    }
+                }
+            }
 
             fun persistFlashSession(state: String, stage: String, message: String, force: Boolean = false) {
                 val nowElapsed = SystemClock.elapsedRealtime()
@@ -149,6 +177,7 @@ class MainActivity : ComponentActivity() {
                 )
                 flashSessionStore.save(record)
                 lastFlashSession = record
+                flashHistory = flashSessionStore.loadHistory()
                 lastSessionPersistAtMs = nowElapsed
                 lastPersistedStage = stage
             }
@@ -548,6 +577,34 @@ class MainActivity : ComponentActivity() {
                                         Text(session.message, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                }
+                                if (flashHistory.isNotEmpty()) {
+                                    Text("Operation history · " + flashHistory.size + " saved",
+                                        style = MaterialTheme.typography.titleSmall)
+                                    flashHistory.take(5).forEach { session ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(session.state.uppercase(Locale.US) + " · " + session.sourceName,
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Text(session.targetName + " · " + session.stage + " · " +
+                                                formatBytes(session.bytesProcessed),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isWriting,
+                                        onClick = {
+                                            val report = buildFlashDiagnosticReport()
+                                            startActivity(Intent.createChooser(
+                                                Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_SUBJECT, "MultiTool USB diagnostics")
+                                                    putExtra(Intent.EXTRA_TEXT, report)
+                                                },
+                                                "Share diagnostic report"
+                                            ))
+                                        }
+                                    ) { Text("Share diagnostics") }
                                 }
                                 if (isWriting) {
                                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
