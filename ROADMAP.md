@@ -65,7 +65,8 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 
 ## 4. Linux installer and rescue media
 
-- [~] Detect common Linux boot-file layouts and whether an ISO has a valid hybrid MBR.
+- [~] Detect common Linux boot-file layouts and whether an ISO has a valid hybrid MBR. A conservative path-signature catalogue now distinguishes Ubuntu-family, Debian Live, Fedora-family, Arch Linux and generic layouts, reports kernel/initrd/root-filesystem and x64 EFI evidence, and warns when the recognized payload appears incomplete; it does not claim a distribution is bootable from filenames alone.
+- [x] Add deterministic tests for the recognized Linux family signatures, partial layouts, path normalization and traversal rejection.
 - [x] Support direct raw writing for validated hybrid ISOs and clearly explain when it is the correct method.
 - [ ] Add a separate file-copy/partition workflow for selected non-hybrid distributions where the bootloader/layout can be reproduced reliably.
 - [ ] Cover UEFI and legacy BIOS boot files, persistence only where the distribution supports a documented layout, and optional checksum verification.

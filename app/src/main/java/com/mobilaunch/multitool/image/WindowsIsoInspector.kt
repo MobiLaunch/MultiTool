@@ -130,20 +130,15 @@ object WindowsIsoInspector {
                 emptyList(), warnings, windowsArchitecture = bootArchitecture.architecture
             )
         }
-        val linuxKernel = files.keys.any {
-            it.equals("CASPER/VMLINUZ", true) || it.equals("LIVE/VMLINUZ", true) ||
-                it.equals("ARCH/BOOT/X86_64/VMLINUZ", true)
-        }
-        val linuxBootConfig = files.keys.any {
-            it.equals("ISOLINUX/ISOLINUX.BIN", true) || it.equals("BOOT/GRUB/GRUB.CFG", true)
-        }
-        if (linuxKernel || linuxBootConfig) {
+        val linuxProfile = LinuxIsoCompatibilityCatalog.inspect(files.keys)
+        if (linuxProfile.kernelFound || linuxProfile.bootConfigurationFound) {
             val hybridText = if (hybridMbr) "hybrid MBR present" else "no hybrid MBR detected"
             if (!hybridMbr) warnings += "No valid hybrid MBR partition entry was found. El Torito bootability does not guarantee that raw USB writing will boot on the target."
-            if (!efiBoot) warnings += "No standard EFI boot file was found in the inspected ISO directory tree."
+            if (!linuxProfile.x64EfiLoaderFound) warnings += "No x64 EFI fallback loader was found in the inspected ISO directory tree; UEFI support is unconfirmed."
+            if (!linuxProfile.payloadComplete) warnings += "The recognized Linux layout is incomplete: a kernel plus initrd or root-filesystem signature was not both found."
             return DiskImageInspector.Report(
                 "Linux ISO", true,
-                "Linux boot files detected · El Torito $platformName · $hybridText · volume '$volume'.",
+                "${linuxProfile.summary} · El Torito $platformName · $hybridText · volume '$volume'.",
                 emptyList(), warnings, rawUsbCompatible = hybridMbr
             )
         }
