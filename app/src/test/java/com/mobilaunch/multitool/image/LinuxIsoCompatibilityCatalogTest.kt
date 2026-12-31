@@ -9,11 +9,12 @@ class LinuxIsoCompatibilityCatalogTest {
     @Test fun identifiesUbuntuLivePayload() {
         val profile = LinuxIsoCompatibilityCatalog.inspect(listOf(
             "casper/vmlinuz", "casper/initrd", "casper/filesystem.squashfs",
-            "EFI/BOOT/BOOTX64.EFI", "boot/grub/grub.cfg"
+            "EFI/BOOT/BOOTX64.EFI", "boot/grub/grub.cfg", "isolinux/isolinux.bin"
         ))
         assertEquals(LinuxIsoCompatibilityCatalog.Family.UBUNTU, profile.family)
         assertTrue(profile.payloadComplete)
         assertTrue(profile.x64EfiLoaderFound)
+        assertTrue(profile.legacyBiosLoaderFound)
         assertTrue(profile.bootConfigurationFound)
     }
 
@@ -39,6 +40,38 @@ class LinuxIsoCompatibilityCatalogTest {
         assertTrue(arch.payloadComplete)
     }
 
+    @Test fun identifiesOpenSuseInstallerSignatures() {
+        val profile = LinuxIsoCompatibilityCatalog.inspect(listOf(
+            "boot/x86_64/loader/linux", "boot/x86_64/loader/initrd",
+            "boot/x86_64/loader/entries", "EFI/BOOT/BOOTX64.EFI"
+        ))
+        assertEquals(LinuxIsoCompatibilityCatalog.Family.OPENSUSE, profile.family)
+        assertTrue(profile.payloadComplete)
+        assertTrue(profile.x64EfiLoaderFound)
+        assertTrue(profile.bootConfigurationFound)
+    }
+
+    @Test fun identifiesSystemRescuePayload() {
+        val profile = LinuxIsoCompatibilityCatalog.inspect(listOf(
+            "sysresccd/boot/x86_64/vmlinuz",
+            "sysresccd/boot/x86_64/sysresccd.img",
+            "sysresccd/x86_64/airootfs.sfs",
+            "EFI/BOOT/BOOTX64.EFI"
+        ))
+        assertEquals(LinuxIsoCompatibilityCatalog.Family.SYSTEM_RESCUE, profile.family)
+        assertTrue(profile.payloadComplete)
+    }
+
+    @Test fun distinguishesArm64UefiAndLegacyBiosEvidence() {
+        val arm64 = LinuxIsoCompatibilityCatalog.inspect(listOf("EFI/BOOT/BOOTAA64.EFI"))
+        val bios = LinuxIsoCompatibilityCatalog.inspect(listOf("isolinux/isolinux.bin"))
+        assertTrue(arm64.arm64EfiLoaderFound)
+        assertFalse(arm64.x64EfiLoaderFound)
+        assertTrue(arm64.supportedBootEvidence.contains("UEFI ARM64 loader"))
+        assertTrue(bios.legacyBiosLoaderFound)
+        assertFalse(bios.payloadComplete)
+    }
+
     @Test fun unknownAndPartialLayoutsAreNotPromotedToComplete() {
         val unknown = LinuxIsoCompatibilityCatalog.inspect(listOf("isolinux/isolinux.bin"))
         val partial = LinuxIsoCompatibilityCatalog.inspect(listOf("casper/vmlinuz"))
@@ -55,6 +88,6 @@ class LinuxIsoCompatibilityCatalogTest {
         ))
         assertFalse(profile.x64EfiLoaderFound)
         assertFalse(profile.kernelFound)
-        assertTrue(profile.payloadComplete == false)
+        assertFalse(profile.payloadComplete)
     }
 }
