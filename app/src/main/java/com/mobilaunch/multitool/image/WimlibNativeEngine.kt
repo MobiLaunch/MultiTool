@@ -5,6 +5,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.util.Locale
+import java.util.concurrent.CancellationException
+import java.io.EOFException
 
 fun interface NativeWimSplitInvoker {
     fun split(inputPath: String, firstPartPath: String, partSizeBytes: Long): String?
@@ -25,7 +27,9 @@ class WimlibNativeEngine(
         sourceSizeBytes: Long,
         sourceStagingDirectory: File,
         outputDirectory: File,
-        maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES
+        maxPartBytes: Long = WindowsFileCopyPlanner.DEFAULT_WIM_PART_BYTES,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): List<WindowsUsbMediaPreparer.StagedSource> {
         require(maxPartBytes in 1L..WindowsFileCopyPlanner.FAT32_MAX_FILE_BYTES) {
             "WIM split part size must fit within FAT32's per-file limit."
@@ -43,35 +47,45 @@ class WimlibNativeEngine(
         require(sourceStagingDirectory.usableSpace >= requiredBytes) {
             "Not enough free storage to stage the source install.wim safely."
         }
+        require(outputDirectory.exists() || outputDirectory.mkdirs()) {
+            "Could not create the temporary split output directory."
+        }
+        require(outputDirectory.isDirectory && outputDirectory.canWrite()) {
+            "The temporary split output directory is not writable."
+        }
+        require(outputDirectory.listFiles()?.isEmpty() == true) {
+            "The temporary split output directory must be empty."
+        }
         val stagedInput = File.createTempFile("multitool-install-", ".wim", sourceStagingDirectory)
         try {
             var copied = 0L
             source.use { input ->
                 FileOutputStream(stagedInput).use { output ->
                     val buffer = ByteArray(1024 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
+                    while (copied < sourceSizeBytes) {
+                        if (shouldCancel()) throw CancellationException("WIM staging cancelled.")
+                        val requested = minOf(buffer.size.toLong(), sourceSizeBytes - copied).toInt()
+                        val count = input.read(buffer, 0, requested)
+                        if (count < 0) throw EOFException("The install.wim stream ended before its inspected UDF size.")
                         if (count == 0) continue
                         copied = Math.addExact(copied, count.toLong())
-                        require(copied <= sourceSizeBytes) {
-                            "Source WIM stream exceeds its declared UDF file size."
-                        }
                         output.write(buffer, 0, count)
+                        onProgress(copied, sourceSizeBytes)
+                    }
+                    if (input.read() != -1) {
+                        throw IllegalArgumentException("Source WIM stream exceeds its declared UDF file size.")
                     }
                     output.fd.sync()
                 }
             }
-            require(copied == sourceSizeBytes) {
-                "Source WIM stream length differs from its declared UDF file size."
-            }
-            require(outputDirectory.exists() || outputDirectory.mkdirs()) {
-                "Could not create the temporary split output directory."
-            }
-            require(outputDirectory.usableSpace >= requiredBytes) {
-                "Not enough free storage to hold the split WIM output safely."
-            }
-            return split(stagedInput, outputDirectory, maxPartBytes)
+            if (shouldCancel()) throw CancellationException("WIM staging cancelled.")
+            onProgress(sourceSizeBytes, sourceSizeBytes)
+            val stagedParts = split(stagedInput, outputDirectory, maxPartBytes)
+            if (shouldCancel()) throw CancellationException("Native WIM splitting completed after cancellation was requested.")
+            return stagedParts
+        } catch (failure: Throwable) {
+            outputDirectory.listFiles()?.forEach { it.deleteRecursively() }
+            throw failure
         } finally {
             stagedInput.delete()
         }
@@ -113,6 +127,9 @@ class WimlibNativeEngine(
             require(outputFiles.all { file ->
                 file.isFile && splitPartNumber(file.name) != null && file.canonicalFile.parentFile == outputRoot
             }) { "wimlib produced an unexpected or unsafe file in the split staging directory." }
+            require(outputFiles.all(::hasWimHeader)) {
+                "wimlib produced a split part without the expected MSWIM header."
+            }
             val ordered = outputFiles.sortedBy { splitPartNumber(it.name) }
             val parts = ordered.map { WindowsWimSplitManifest.Part("SOURCES/${it.name}", it.length()) }
             val validated = when (val result = WindowsWimSplitManifest.replaceInstallWim(
@@ -132,10 +149,30 @@ class WimlibNativeEngine(
             throw failure
         }
     }
+    private fun hasWimHeader(file: File): Boolean {
+        if (file.length() < WIM_MAGIC.size) return false
+        val header = ByteArray(WIM_MAGIC.size)
+        return runCatching {
+            FileInputStream(file).use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) return false
+                    if (count == 0) continue
+                    offset += count
+                }
+                header.contentEquals(WIM_MAGIC)
+            }
+        }.getOrDefault(false)
+    }
+
     private fun splitPartNumber(name: String): Int? {
         if (name.equals("INSTALL.SWM", true)) return 1
         val match = Regex("(?i)^INSTALL([2-9]|[1-9][0-9]+)\\.SWM$").matchEntire(name) ?: return null
         return match.groupValues[1].toIntOrNull()
     }
-    private companion object { val NATIVE_LOCK = Any() }
+    private companion object {
+        val NATIVE_LOCK = Any()
+        val WIM_MAGIC = byteArrayOf(0x4d, 0x53, 0x57, 0x49, 0x4d, 0, 0, 0)
+    }
 }
