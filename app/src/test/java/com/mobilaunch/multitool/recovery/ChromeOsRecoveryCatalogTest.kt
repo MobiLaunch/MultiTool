@@ -100,3 +100,11 @@ class ChromeOsRecoveryCatalogTest {
         }
     }
 }
+
+
+@Test fun boardMatchRequiresExactKnownCodename() {
+    assertEquals(ChromeOsBoardMatch.MATCH, assessChromeOsBoardMatch("  coral ", "CORAL"))
+    assertEquals(ChromeOsBoardMatch.MISMATCH, assessChromeOsBoardMatch("coral", "octopus"))
+    assertEquals(ChromeOsBoardMatch.UNKNOWN, assessChromeOsBoardMatch("", "coral"))
+    assertEquals(ChromeOsBoardMatch.UNKNOWN, assessChromeOsBoardMatch("coral", " "))
+}
