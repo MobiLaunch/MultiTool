@@ -44,6 +44,24 @@ fun assessChromeOsBoardMatch(targetBoard: String, recoveryBoard: String): Chrome
     return if (target == recovery) ChromeOsBoardMatch.MATCH else ChromeOsBoardMatch.MISMATCH
 }
 
+internal const val RECOVERY_DOWNLOAD_SPACE_RESERVE_BYTES = 64L * 1024 * 1024
+
+/** Account for the ZIP and extracted image coexisting, plus breathing room for the OS. */
+internal fun hasSufficientRecoveryDownloadSpace(
+    availableBytes: Long,
+    zipBytes: Long,
+    imageBytes: Long,
+    reserveBytes: Long = RECOVERY_DOWNLOAD_SPACE_RESERVE_BYTES
+): Boolean {
+    if (availableBytes < 0L || zipBytes < 0L || imageBytes <= 0L || reserveBytes < 0L) return false
+    return try {
+        val required = Math.addExact(Math.addExact(if (zipBytes > 0L) zipBytes else imageBytes, imageBytes), reserveBytes)
+        availableBytes >= required
+    } catch (_: ArithmeticException) {
+        false
+    }
+}
+
 object ChromeOsRecoveryCatalog {
     private const val CHROMEOS_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/recovery2.json"
     private const val FLEX_CATALOG_URL = "https://dl.google.com/dl/edgedl/chromeos/recovery/cloudready_recovery2.json"
@@ -208,6 +226,10 @@ object ChromeOsRecoveryCatalog {
         val parsed = URL(image.downloadUrl)
         require(isAllowedDownloadUrl(image.downloadUrl)) {
             "Recovery image URL is not an approved Google download host."
+        }
+        check(cacheDir.exists() || cacheDir.mkdirs()) { "Could not prepare recovery download storage." }
+        check(hasSufficientRecoveryDownloadSpace(cacheDir.usableSpace, image.zipSize, image.imageSize)) {
+            "Not enough free storage. MultiTool needs room for the recovery ZIP and extracted image at the same time, plus 64 MiB of safety space."
         }
         val archive = File.createTempFile("chromeos-recovery-", ".zip", cacheDir)
         val safeName = File(image.fileName).name.takeIf { it.isNotBlank() } ?: "chromeos-recovery.bin"
