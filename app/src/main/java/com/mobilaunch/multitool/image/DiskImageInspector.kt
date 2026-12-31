@@ -71,7 +71,6 @@ object DiskImageInspector {
             }
             if (!uniqueGuids.add(uniqueGuid)) return invalid("GPT partition unique GUIDs are not unique.")
             val e = ByteBuffer.wrap(entries, off, entrySize).slice().order(ByteOrder.LITTLE_ENDIAN)
-            if (e.getInt(20) != 0) return invalid("Partition " + (i + 1) + " has a non-zero reserved field.")
             val first = e.getLong(32)
             val last = e.getLong(40)
             if (first < firstUsable || last < first || last > lastUsable) return invalid("Partition " + (i + 1) + " has invalid LBA bounds.")
@@ -140,6 +139,7 @@ object DiskImageInspector {
         val backupHeaderSize = b.getInt(12)
         if (backupHeaderSize !in 92..SECTOR) return invalid("Backup GPT header size is invalid.")
         val expectedHeaderCrc = b.getInt(16).toLong() and 0xffffffffL
+        if (b.getInt(20) != 0) return invalid("Backup GPT header reserved field is non-zero.")
         val backupHeaderForCrc = backupHeader.copyOfRange(0, backupHeaderSize)
         for (i in 16..19) backupHeaderForCrc[i] = 0
         if (crc(backupHeaderForCrc) != expectedHeaderCrc) return invalid("Backup GPT header CRC32 does not match.")
