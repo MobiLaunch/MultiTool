@@ -37,6 +37,16 @@ class LinuxGrubDependencyAuditorTest {
         assertTrue(dynamic is LinuxGrubDependencyAuditor.Result.Rejected)
     }
 
+    @Test fun rejectsWhenConfigurationCandidateScanWasTruncated() {
+        val result = LinuxGrubDependencyAuditor.inspect(
+            listOf(file("boot/grub/grub.cfg")),
+            mapOf("boot/grub/grub.cfg" to "set timeout=5"),
+            configurationScanTruncated = true
+        )
+        assertTrue(result is LinuxGrubDependencyAuditor.Result.Rejected)
+        assertTrue((result as LinuxGrubDependencyAuditor.Result.Rejected).reason.contains("bounded audit"))
+    }
+
     @Test fun rejectsMissingReferencedAsset() {
         val result = LinuxGrubDependencyAuditor.inspect(
             listOf(file("boot/grub/grub.cfg")),

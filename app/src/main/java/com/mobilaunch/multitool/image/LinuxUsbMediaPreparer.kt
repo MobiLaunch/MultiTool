@@ -57,16 +57,19 @@ object LinuxUsbMediaPreparer {
             }
             val config = readConfiguration(catalog.open(grubConfigs.single().path), 1024 * 1024)
             val grubConfigContents = linkedMapOf(grubConfigs.single().path to config)
-            val additionalConfigs = sourceFiles.filter {
+            val additionalConfigCandidates = sourceFiles.filter {
                 val path = it.path.replace('\\', '/')
                 (path.substringAfterLast('/').equals("grub.cfg", true) ||
                     path.substringAfterLast('/').equals("grub.conf", true)) &&
                     !path.equals(grubConfigs.single().path, true)
-            }.take(31)
-            for (candidate in additionalConfigs) {
+            }
+            val configScanTruncated = additionalConfigCandidates.size > 31
+            for (candidate in additionalConfigCandidates.take(31)) {
                 grubConfigContents[candidate.path] = readConfiguration(catalog.open(candidate.path), 1024 * 1024)
             }
-            val grubDependencyAudit = LinuxGrubDependencyAuditor.inspect(sourceFiles, grubConfigContents)
+            val grubDependencyAudit = LinuxGrubDependencyAuditor.inspect(
+                sourceFiles, grubConfigContents, configurationScanTruncated = configScanTruncated
+            )
             val efiInventory = when (val audit = LinuxEfiBootChainAuditor.inspect(sourceFiles)) {
                 is LinuxEfiBootChainAuditor.Result.Inspected -> audit.inventory
                 is LinuxEfiBootChainAuditor.Result.Rejected -> return Preparation.Rejected(audit.reason)

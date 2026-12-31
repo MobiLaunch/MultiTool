@@ -23,8 +23,10 @@ object LinuxGrubDependencyAuditor {
 
     fun inspect(
         sourceFiles: Collection<LinuxFileCopyPlanner.SourceFile>,
-        configurationContents: Map<String, String>
+        configurationContents: Map<String, String>,
+        configurationScanTruncated: Boolean = false
     ): Result {
+        if (configurationScanTruncated) return Result.Rejected("The ISO contains more GRUB configuration candidates than the bounded audit can inspect.")
         val available = sourceFiles.mapNotNull { file ->
             LinuxFileCopyPlanner.normalizePath(file.path)?.replace('\\', '/')
         }.distinctBy { it.lowercase(Locale.ROOT) }
