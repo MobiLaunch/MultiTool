@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinuxEfiBootChainAuditorTest {
+    private fun pe32PlusWithCertificate(fileSize: Int): ByteArray {
+        val bytes = ByteArray(fileSize)
+        fun put16(offset: Int, value: Int) {
+            bytes[offset] = value.toByte()
+            bytes[offset + 1] = (value ushr 8).toByte()
+        }
+        fun put32(offset: Int, value: Long) {
+            repeat(4) { bytes[offset + it] = (value ushr (8 * it)).toByte() }
+        }
+        bytes[0] = 'M'.code.toByte()
+        bytes[1] = 'Z'.code.toByte()
+        put32(0x3c, 0x80)
+        put32(0x80, 0x00004550L)
+        put16(0x80 + 20, 240)
+        put16(0x80 + 24, 0x20b)
+        put32(0x80 + 24 + 108, 16)
+        put32(0x80 + 24 + 112 + 4 * 8, 0x180)
+        put32(0x80 + 24 + 112 + 4 * 8 + 4, 0x40)
+        return bytes
+    }
+
     @Test fun inventoriesEfiGrubAndShimAssetsWithoutClaimingRuntimeClosure() {
         val files = listOf(
             "EFI/BOOT/BOOTX64.EFI",
@@ -29,6 +50,23 @@ class LinuxEfiBootChainAuditorTest {
         assertEquals(1, inventory.grubEnvironmentFiles.size)
         assertEquals(1, inventory.fonts.size)
         assertEquals(1, inventory.localeAssets.size)
+        assertTrue(inventory.unresolvedRuntimeDependencies)
+    }
+
+    @Test fun reportsPeCertificateTablePresenceWithoutClaimingTrust() {
+        val files = listOf(
+            LinuxFileCopyPlanner.SourceFile("EFI/BOOT/BOOTX64.EFI", 512L),
+            LinuxFileCopyPlanner.SourceFile("EFI/ubuntu/shimx64.efi", 512L)
+        )
+        val pe = pe32PlusWithCertificate(512)
+        val result = LinuxEfiBootChainAuditor.inspect(
+            files,
+            mapOf("EFI/BOOT/BOOTX64.EFI" to LinuxEfiPeCoffInspector.inspect(pe, 512L))
+        )
+        assertTrue(result is LinuxEfiBootChainAuditor.Result.Inspected)
+        val inventory = (result as LinuxEfiBootChainAuditor.Result.Inspected).inventory
+        assertEquals(listOf("EFI/BOOT/BOOTX64.EFI"), inventory.authenticodeCertificateTables)
+        assertEquals(listOf("EFI/ubuntu/shimx64.efi"), inventory.unparsedEfiExecutables)
         assertTrue(inventory.unresolvedRuntimeDependencies)
     }
 

@@ -18,6 +18,9 @@ object LinuxEfiBootChainAuditor {
         val grubEnvironmentFiles: List<String>,
         val fonts: List<String>,
         val localeAssets: List<String>,
+        val authenticodeCertificateTables: List<String> = emptyList(),
+        val unsignedEfiExecutables: List<String> = emptyList(),
+        val unparsedEfiExecutables: List<String> = emptyList(),
         val unresolvedRuntimeDependencies: Boolean
     ) {
         val summary: String
@@ -30,7 +33,10 @@ object LinuxEfiBootChainAuditor {
                 append(fonts.size).append(" font(s), ")
                 append(localeAssets.size).append(" locale asset(s)")
                 if (shimLoaders.isNotEmpty()) append("; shim chain present")
-                if (unresolvedRuntimeDependencies) append("; runtime dependencies remain unresolved")
+                append("; ").append(authenticodeCertificateTables.size).append(" PE certificate table(s) present")
+                append(", ").append(unsignedEfiExecutables.size).append(" EFI executable(s) without a certificate table")
+                if (unparsedEfiExecutables.isNotEmpty()) append(", ").append(unparsedEfiExecutables.size).append(" EFI executable(s) not structurally parsed")
+                if (unresolvedRuntimeDependencies) append("; signature trust and runtime dependencies remain unverified")
             }
     }
 
@@ -39,7 +45,10 @@ object LinuxEfiBootChainAuditor {
         data class Rejected(val reason: String) : Result()
     }
 
-    fun inspect(sourceFiles: Collection<LinuxFileCopyPlanner.SourceFile>): Result {
+    fun inspect(
+        sourceFiles: Collection<LinuxFileCopyPlanner.SourceFile>,
+        peCoffInspections: Map<String, LinuxEfiPeCoffInspector.Result> = emptyMap()
+    ): Result {
         val paths = sourceFiles.mapNotNull { file ->
             LinuxFileCopyPlanner.normalizePath(file.path)?.replace('\\', '/')
         }.distinctBy { it.lowercase(Locale.ROOT) }
@@ -68,9 +77,20 @@ object LinuxEfiBootChainAuditor {
             val name = it.substringAfterLast('/').lowercase(Locale.ROOT)
             name.startsWith("shim") || name == "mmx64.efi" || name == "mmaa64.efi"
         }
+        val peByLower = peCoffInspections.mapKeys { it.key.lowercase(Locale.ROOT) }
+        val certificateTables = mutableListOf<String>()
+        val unsigned = mutableListOf<String>()
+        val unparsed = mutableListOf<String>()
+        for (path in efi) {
+            when (val inspection = peByLower[path.lowercase(Locale.ROOT)]) {
+                is LinuxEfiPeCoffInspector.Result.Inspected ->
+                    if (inspection.hasCertificateTable) certificateTables += path else unsigned += path
+                is LinuxEfiPeCoffInspector.Result.Rejected, null -> unparsed += path
+            }
+        }
         return Result.Inspected(
             Inventory(fallback, efi, shims, configs, modules, env, fonts, locales,
-                unresolvedRuntimeDependencies = true)
+                certificateTables, unsigned, unparsed, unresolvedRuntimeDependencies = true)
         )
     }
 }

@@ -333,7 +333,8 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Reject missing/ambiguous modules, missing included configurations/assets, dynamic paths, dynamic root/prefix selection, unsupported device-dependent commands, and excessive config recursion.
 - [x] Surface the dependency audit summary or exact unresolved reason in Linux preparation warnings; this remains diagnostic and does not certify embedded GRUB module closure or firmware handoff.
 - [x] Fail the audit explicitly when the ISO has more than 31 additional GRUB config candidates, instead of silently truncating the candidate set; cover the bounded-scan rejection with a regression test.
-- [ ] Add signed shim/GRUB pairing and embedded-module analysis from real distro fixtures; keep bootability disabled until a generated media layout is VM-boot-tested.
+- [x] Parse bounded PE32/PE32+ EFI headers and report whether an Authenticode certificate-table entry is structurally present, absent, malformed, or unparsed; this is inventory only and does not validate signatures, trust, revocation, or shim-to-GRUB policy.
+- [ ] Add cryptographic signature verification, signed shim/GRUB pairing and embedded-module analysis from real distro fixtures; keep bootability disabled until a generated media layout is VM-boot-tested.
 
 ## Linux EFI/GRUB boot-chain inventory
 

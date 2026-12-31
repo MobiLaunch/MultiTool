@@ -70,7 +70,12 @@ object LinuxUsbMediaPreparer {
             val grubDependencyAudit = LinuxGrubDependencyAuditor.inspect(
                 sourceFiles, grubConfigContents, configurationScanTruncated = configScanTruncated
             )
-            val efiInventory = when (val audit = LinuxEfiBootChainAuditor.inspect(sourceFiles)) {
+            val efiPeInspections = sourceFiles.filter {
+                it.path.startsWith("EFI/", ignoreCase = true) && it.path.substringAfterLast('/').endsWith(".efi", true)
+            }.associate { file ->
+                file.path to LinuxEfiPeCoffInspector.inspect(readHeader(catalog.open(file.path), 1024 * 1024), file.sizeBytes)
+            }
+            val efiInventory = when (val audit = LinuxEfiBootChainAuditor.inspect(sourceFiles, efiPeInspections)) {
                 is LinuxEfiBootChainAuditor.Result.Inspected -> audit.inventory
                 is LinuxEfiBootChainAuditor.Result.Rejected -> return Preparation.Rejected(audit.reason)
             }
@@ -125,6 +130,20 @@ object LinuxUsbMediaPreparer {
                 "Linux ISO could not be safely prepared: " +
                     (failure.message ?: failure.javaClass.simpleName)
             )
+        }
+    }
+
+    private fun readHeader(input: InputStream, maxBytes: Int): ByteArray {
+        input.use { source ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (output.size() < maxBytes) {
+                val count = source.read(buffer, 0, minOf(buffer.size, maxBytes - output.size()))
+                if (count < 0) break
+                if (count == 0) continue
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
         }
     }
 
