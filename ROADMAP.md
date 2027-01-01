@@ -380,5 +380,5 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Pin androidx.graphics:graphics-path to 1.0.1; CI run #312 confirmed that its packaged native library passes the final APK ELF alignment check.
 - [x] Add a CI gate that inspects every packaged .so LOAD segment for 0x4000 alignment and validates APK ZIP alignment with zipalign -P 16. Run #312 passed this check.
 - [x] Run the complete Android CI build, including WIM smoke tests, JVM tests, debug APK build, and native WIM JNI instrumentation; run #312 passed.
-- [~] Add a dedicated 16 KB page-size emulator instrumentation run. The new CI job verifies PAGE_SIZE=16384 before installing and running the same native JNI instrumentation suite; awaiting its first green run.
+- [~] Add a dedicated 16 KB page-size emulator instrumentation run. The Android emulator runner's nested 16 KB boot under GitHub's software-emulated Linux runner repeatedly loses ADB and exceeds the practical boot window; moved to a separately dispatchable workflow so it cannot destabilize standard CI. Runtime validation remains unverified until that workflow passes or a physical 16 KB device is tested.
 - [ ] Validate runtime behavior on a physical 16 KB page-size Android device. ELF alignment and emulator success do not replace physical-device validation.
