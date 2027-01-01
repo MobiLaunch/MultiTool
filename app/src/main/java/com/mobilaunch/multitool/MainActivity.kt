@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +36,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -306,26 +304,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFB8C5FF),
-                    onPrimary = Color(0xFF18285C),
-                    primaryContainer = Color(0xFF33457D),
-                    onPrimaryContainer = Color(0xFFE0E5FF),
-                    secondary = Color(0xFFB8DCCF),
-                    onSecondary = Color(0xFF15372D),
-                    secondaryContainer = Color(0xFF254E42),
-                    onSecondaryContainer = Color(0xFFD4F8E9),
-                    tertiary = Color(0xFFFFB7A4),
-                    onTertiary = Color(0xFF5A1A0B),
-                    background = Color(0xFF0E111A),
-                    surface = Color(0xFF151A25),
-                    surfaceVariant = Color(0xFF282E3C),
-                    onSurface = Color(0xFFE2E5F0),
-                    onSurfaceVariant = Color(0xFFC2C7D6),
-                    error = Color(0xFFFFB4AB)
-                )
-            ) {
+            com.mobilaunch.multitool.ui.MultiToolTheme {
                 Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                     Column(
                         Modifier.fillMaxSize()
