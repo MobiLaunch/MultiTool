@@ -372,3 +372,12 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [~] Declare foreground-service, data-sync, wake-lock, and notification permissions and register the service. Runtime notification-permission prompting/denial UX and Android-version/device validation remain.
 - [ ] Add the full UX beta workflow set: Write / Download / History tabs, image auto-inspection, USB auto-refresh, clear-history action, and lifecycle-safe write ownership in a dedicated service.
 - [ ] Run Android CI and verify foreground-service behavior on Android 14+ and 15+ devices. Do not mark background-write support complete until the writer itself is service-owned and interruption/recovery tests pass.
+
+
+## 2026-12-31 — 16 KB page-size compatibility
+
+- [~] Configure both native WIM shared-library link steps (libwim.so and libmultitool_wim.so) with the Android-recommended 16 KB max-page-size and common-page-size linker flags. Add __BIONIC_NO_PAGE_SIZE_MACRO to expose accidental compile-time page-size assumptions.
+- [~] Pin androidx.graphics:graphics-path to 1.0.1 to pick up its newer native compiler flags; final APK ELF verification is required to confirm the transitive native artifact is actually aligned.
+- [x] Add a CI gate that inspects every packaged .so LOAD segment for 0x4000 alignment and validates APK ZIP alignment with zipalign -P 16.
+- [ ] Run the Android CI build on Test-uxbeta, inspect the final APK, and resolve any remaining non-aligned third-party native libraries before calling 16 KB support complete.
+- [ ] Validate runtime behavior on a 16 KB page-size Android emulator/device. ELF alignment alone does not prove page-size-safe runtime behavior.
