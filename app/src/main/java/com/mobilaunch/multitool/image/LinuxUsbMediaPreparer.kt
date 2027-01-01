@@ -70,10 +70,20 @@ object LinuxUsbMediaPreparer {
             val grubDependencyAudit = LinuxGrubDependencyAuditor.inspect(
                 sourceFiles, grubConfigContents, configurationScanTruncated = configScanTruncated
             )
-            val efiPeInspections = sourceFiles.filter {
+            // Keep aggregate EFI header reads bounded, not merely each individual read.
+            // Candidates outside either budget remain absent from the map and are surfaced
+            // by the auditor as unparsed rather than silently treated as inspected.
+            val efiCandidates = sourceFiles.filter {
                 it.path.startsWith("EFI/", ignoreCase = true) && it.path.substringAfterLast('/').endsWith(".efi", true)
-            }.associate { file ->
-                file.path to LinuxEfiPeCoffInspector.inspect(readHeader(catalog.open(file.path), 1024 * 1024), file.sizeBytes)
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
+            val efiPeInspections = linkedMapOf<String, LinuxEfiPeCoffInspector.Result>()
+            var efiHeaderBudgetRemaining = MAX_EFI_HEADER_SCAN_BYTES
+            for ((index, file) in efiCandidates.withIndex()) {
+                if (index >= MAX_EFI_EXECUTABLES_TO_PARSE || efiHeaderBudgetRemaining <= 0L) break
+                val readLimit = minOf(MAX_EFI_HEADER_BYTES_PER_FILE.toLong(), efiHeaderBudgetRemaining).toInt()
+                val header = readHeader(catalog.open(file.path), readLimit)
+                efiHeaderBudgetRemaining -= header.size.toLong()
+                efiPeInspections[file.path] = LinuxEfiPeCoffInspector.inspect(header, file.sizeBytes)
             }
             val efiInventory = when (val audit = LinuxEfiBootChainAuditor.inspect(sourceFiles, efiPeInspections)) {
                 is LinuxEfiBootChainAuditor.Result.Inspected -> audit.inventory
@@ -132,6 +142,10 @@ object LinuxUsbMediaPreparer {
             )
         }
     }
+
+    private const val MAX_EFI_HEADER_BYTES_PER_FILE = 1024 * 1024
+    private const val MAX_EFI_HEADER_SCAN_BYTES = 16L * 1024L * 1024L
+    private const val MAX_EFI_EXECUTABLES_TO_PARSE = 32
 
     private fun readHeader(input: InputStream, maxBytes: Int): ByteArray {
         input.use { source ->
