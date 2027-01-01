@@ -376,8 +376,9 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 
 ## 2026-12-31 — 16 KB page-size compatibility
 
-- [~] Configure both native WIM shared-library link steps (libwim.so and libmultitool_wim.so) with the Android-recommended 16 KB max-page-size and common-page-size linker flags. Add __BIONIC_NO_PAGE_SIZE_MACRO to expose accidental compile-time page-size assumptions.
-- [~] Pin androidx.graphics:graphics-path to 1.0.1 to pick up its newer native compiler flags; final APK ELF verification is required to confirm the transitive native artifact is actually aligned.
-- [x] Add a CI gate that inspects every packaged .so LOAD segment for 0x4000 alignment and validates APK ZIP alignment with zipalign -P 16.
-- [ ] Run the Android CI build on Test-uxbeta, inspect the final APK, and resolve any remaining non-aligned third-party native libraries before calling 16 KB support complete.
-- [ ] Validate runtime behavior on a 16 KB page-size Android emulator/device. ELF alignment alone does not prove page-size-safe runtime behavior.
+- [x] Configure both native WIM shared-library link steps (libwim.so and libmultitool_wim.so) with the Android-recommended 16 KB max-page-size and common-page-size linker flags. Add __BIONIC_NO_PAGE_SIZE_MACRO to expose accidental compile-time page-size assumptions.
+- [x] Pin androidx.graphics:graphics-path to 1.0.1; CI run #312 confirmed that its packaged native library passes the final APK ELF alignment check.
+- [x] Add a CI gate that inspects every packaged .so LOAD segment for 0x4000 alignment and validates APK ZIP alignment with zipalign -P 16. Run #312 passed this check.
+- [x] Run the complete Android CI build, including WIM smoke tests, JVM tests, debug APK build, and native WIM JNI instrumentation; run #312 passed.
+- [~] Add a dedicated 16 KB page-size emulator instrumentation run. The new CI job verifies PAGE_SIZE=16384 before installing and running the same native JNI instrumentation suite; awaiting its first green run.
+- [ ] Validate runtime behavior on a physical 16 KB page-size Android device. ELF alignment and emulator success do not replace physical-device validation.
