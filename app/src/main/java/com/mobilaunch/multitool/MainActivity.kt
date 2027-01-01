@@ -933,6 +933,7 @@ class MainActivity : ComponentActivity() {
                                 persistFlashSession("running", operationStage, "Preparing USB operation", force = true)
                                 activeOperationCancel = cancelRequested
                                 activeOperationDeviceName = targetName
+                                FlashService.start(this@MainActivity)
                                 isWriting = true
                                 progress = 0f
                                 status = "Opening USB device…"
@@ -1245,6 +1246,7 @@ class MainActivity : ComponentActivity() {
                                             isWriting = false
                                         }
                                     } finally {
+                                        FlashService.stop(this@MainActivity)
                                         if (activeOperationCancel === cancelRequested) {
                                             activeOperationCancel = null
                                             activeOperationDeviceName = null
