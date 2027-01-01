@@ -1,9 +1,9 @@
 name: Android CI
 on:
   push:
-    branches: [main]
+    branches: [main, Test-uxbeta]
   pull_request:
-    branches: [main]
+    branches: [main, Test-uxbeta]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +32,14 @@ jobs:
         run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Verify 16 KB ELF and APK alignment
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          HOST="linux-x86_64"
+          bash scripts/check-16kb-apk.sh \
+            app/build/outputs/apk/debug/app-debug.apk \
+            "$NDK/toolchains/llvm/prebuilt/$HOST/bin/llvm-readelf" \
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign"
       - name: Build Android instrumentation APK
         run: gradle assembleDebugAndroidTest
       - name: Stop Gradle daemons before emulator boot
