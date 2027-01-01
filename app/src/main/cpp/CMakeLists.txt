@@ -28,7 +28,7 @@ ExternalProject_Add(wimlib_external
     SOURCE_DIR "${WIMLIB_SOURCE_DIR}"
     CONFIGURE_COMMAND ""
     BUILD_COMMAND ${CMAKE_COMMAND} -E env
-        "CC=${WIMLIB_CC_WRAPPER}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=${CMAKE_C_FLAGS} -O2 -fPIC" "LDFLAGS=-fuse-ld=lld"
+        "CC=${WIMLIB_CC_WRAPPER}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=${CMAKE_C_FLAGS} -D__BIONIC_NO_PAGE_SIZE_MACRO -O2 -fPIC" "LDFLAGS=-fuse-ld=lld -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
         sh "${CMAKE_CURRENT_LIST_DIR}/build_wimlib.sh" "<SOURCE_DIR>" "${WIMLIB_OUTPUT_DIR}" "${WIMLIB_HOST}"
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS "${WIMLIB_OUTPUT_DIR}/libwim.so"
@@ -42,4 +42,9 @@ add_library(multitool_wim SHARED wim_jni.c)
 target_include_directories(multitool_wim PRIVATE "${WIMLIB_SOURCE_DIR}/include")
 target_link_libraries(multitool_wim PRIVATE wimlib)
 add_dependencies(multitool_wim wimlib_external)
+target_compile_definitions(multitool_wim PRIVATE __BIONIC_NO_PAGE_SIZE_MACRO)
+target_link_options(multitool_wim PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
+)
 set_target_properties(multitool_wim PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES)
