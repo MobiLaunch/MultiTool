@@ -1,0 +1,54 @@
+name: Android 16 KB Runtime Validation
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 4 * * 0'
+permissions:
+  contents: read
+jobs:
+  runtime-16kb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build app and instrumentation APKs
+        run: gradle assembleDebug assembleDebugAndroidTest
+      - name: Run native WIM JNI instrumentation on 16 KB emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+          ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: '45'
+        with:
+          api-level: 35
+          target: google_apis_ps16k
+          arch: x86_64
+          profile: pixel_2
+          cores: 4
+          ram-size: 3072M
+          heap-size: 768M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash scripts/run-android-16kb-instrumentation.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MultiTool-16KB-runtime-diagnostics
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/android-test-logcat.txt
+            app/build/android-test-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
