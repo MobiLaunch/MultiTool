@@ -363,3 +363,12 @@ n| [e6042f0](https://github.com/MobiLaunch/MultiTool/commit/e6042f01c2767da2d3c7
 - [x] Require per-file USB read-back digest equality before directory records and mirrored FAT chains are committed; cancellation and expected trusted SHA-256 checksums are supported during source preflight.
 - [ ] Connect the execution pipeline to the app's Linux preparation UI and a live USB target session; verify partition metadata, formatter geometry, and target identity at the destructive-write boundary.
 - [ ] Reproduce the distro-specific bootloader/configuration layout and validate real UEFI boot on representative hardware or virtual machines. The current static GRUB audit is not a GRUB installer and pipeline completion alone does not establish bootability.
+
+
+## 2026-12-31 — UX beta / foreground flash groundwork
+
+- [~] Add an adaptive light/dark Material 3 theme and reusable section/choice components. The existing single-screen workflow now uses the shared theme; the full Write / Download / History navigation redesign and screen-specific layouts remain.
+- [~] Add a foreground data-sync service, persistent low-priority notification, and bounded partial wake lock during USB writes. MainActivity starts/stops the service around the current write coroutine. The USB writer is still Activity-owned and Activity destruction still requests cancellation; this is not yet a process-death-resilient background flash implementation.
+- [~] Declare foreground-service, data-sync, wake-lock, and notification permissions and register the service. Runtime notification-permission prompting/denial UX and Android-version/device validation remain.
+- [ ] Add the full UX beta workflow set: Write / Download / History tabs, image auto-inspection, USB auto-refresh, clear-history action, and lifecycle-safe write ownership in a dedicated service.
+- [ ] Run Android CI and verify foreground-service behavior on Android 14+ and 15+ devices. Do not mark background-write support complete until the writer itself is service-owned and interruption/recovery tests pass.
