@@ -141,6 +141,12 @@ This is the source-of-truth progress tracker for reaching a dependable, usable A
 - [ ] Add accessibility checks, large touch targets, screen-reader labels, dark/light themes and rotation/process-death handling.
 - [ ] Add privacy/security review for downloads, archive extraction, URI handling, temporary files and external helper execution.
 
+- [~] Write/Download/History tabs, auto-inspection, USB auto-refresh, clear history. Fixed USB permission mutability, activity recreation cancelling writes, compressed sparse/Windows handling and stale staging files. CI and device checks pending.
+
+- [~] Optional expected SHA-256 check that blocks writing on mismatch, download cleanup, download cancel, finish notification. CI and device checks pending.
+
+- [~] Active write no longer owned by the Activity; added ready-wait for new drives and tolerance for unsupported cache flush. Untested on hardware; CI pending.
+
 ## 10. Release readiness
 
 - [ ] Complete automated unit/instrumentation coverage and CI APK build for every merge.

@@ -101,6 +101,41 @@ class UsbMassStorageWriterTest {
         assertEquals(0x00, parsed?.ascq)
     }
 
+    @Test fun unsupportedCacheFlushIsRecognizedInFixedAndDescriptorSenseFormats() {
+        val fixed = ByteArray(18).also {
+            it[0] = 0x70
+            it[2] = 0x05
+            it[12] = 0x20
+            it[13] = 0x00
+        }
+        val descriptor = byteArrayOf(0x72, 0x05, 0x20, 0x00)
+
+        assertEquals(true, UsbMassStorageWriter.isUnsupportedSynchronizeCache(fixed))
+        assertEquals(true, UsbMassStorageWriter.isUnsupportedSynchronizeCache(descriptor))
+    }
+
+    @Test fun cacheFlushDoesNotIgnoreOtherIllegalRequestSenseCodes() {
+        assertEquals(false, UsbMassStorageWriter.isUnsupportedSynchronizeCache(
+            byteArrayOf(0x72, 0x05, 0x24, 0x00)
+        ))
+        assertEquals(false, UsbMassStorageWriter.isUnsupportedSynchronizeCache(
+            byteArrayOf(0x72, 0x05, 0x20, 0x01)
+        ))
+    }
+
+    @Test fun readinessWaitRetriesOnlyTransientSenseConditions() {
+        assertEquals(true, UsbMassStorageWriter.isTransientReadinessSense(
+            byteArrayOf(0x72, 0x06, 0x29, 0x00)
+        ))
+        assertEquals(true, UsbMassStorageWriter.isTransientReadinessSense(
+            byteArrayOf(0x72, 0x02, 0x04, 0x01)
+        ))
+        assertEquals(false, UsbMassStorageWriter.isTransientReadinessSense(
+            byteArrayOf(0x72, 0x02, 0x3a, 0x00)
+        ))
+        assertEquals(false, UsbMassStorageWriter.isTransientReadinessSense(null))
+    }
+
     @Test fun rejectsTruncatedOrUnknownSenseData() {
         assertEquals(null, UsbMassStorageWriter.parseSenseData(byteArrayOf(0x70, 0x00, 0x03)))
         assertEquals(null, UsbMassStorageWriter.parseSenseData(byteArrayOf(0x7f, 0x00, 0x00, 0x00)))

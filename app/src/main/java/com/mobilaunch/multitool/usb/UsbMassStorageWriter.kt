@@ -57,6 +57,7 @@ class UsbMassStorageWriter(
             error("Unable to claim USB storage interface.")
         }
         try {
+            waitUntilReady()
             capacity = readCapacity()
         } catch (t: Throwable) {
             runCatching { releaseAndClose({ connection.releaseInterface(intf) }, { connection.close() }) }
@@ -505,6 +506,9 @@ class UsbMassStorageWriter(
         if (shouldCancel()) throw CancellationException("USB operation cancelled by user.")
     }
 
+    private class ScsiCommandFailure(val senseData: ByteArray?) :
+        IllegalStateException(UsbMassStorageWriter.formatScsiFailure(senseData))
+
     private fun readBlocks(lba: Long, blocks: Int, length: Int): ByteArray {
         val cdb = if (lba <= 0xffff_ffffL && blocks <= 0xffff) {
             ByteArray(10).also {
@@ -557,8 +561,35 @@ class UsbMassStorageWriter(
         readAndCheckCsw(currentTag)
     }
 
+    /** A newly attached drive often fails its first command (unit attention), so retry until ready. */
+    private fun waitUntilReady() {
+        var lastFailure: ScsiCommandFailure? = null
+        repeat(8) { attempt ->
+            try {
+                command(ByteArray(6), 0, false)
+                return
+            } catch (failure: ScsiCommandFailure) {
+                if (!isTransientReadinessSense(failure.senseData)) throw failure
+                lastFailure = failure
+            }
+            if (attempt < 7) Thread.sleep(500)
+        }
+        throw lastFailure ?: IllegalStateException("USB device did not become ready.")
+    }
+
+    /** Many flash drives lack SYNCHRONIZE CACHE and answer ILLEGAL REQUEST; that is not a failed write. */
     private fun synchronizeCache() {
-        command(byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, false)
+        val tag = nextTag()
+        bulkOutExact(buildCbw(tag, 0, byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), false))
+        val csw = ByteBuffer.wrap(bulkInExact(13)).order(ByteOrder.LITTLE_ENDIAN)
+        check(csw.int == 0x53425355 && csw.int == tag) { "Invalid USB status after cache flush." }
+        val residue = csw.int
+        check(residue == 0) { "USB cache flush reported unexpected data residue: $residue." }
+        val result = csw.get().toInt() and 0xff
+        if (result == 0) return
+        check(result == 1) { "USB cache flush failed with transport status $result." }
+        val sense = command(byteArrayOf(0x03, 0, 0, 0, 18, 0), 18, true, requestSenseOnFailure = false)
+        check(isUnsupportedSynchronizeCache(sense)) { formatScsiFailure(sense) }
     }
 
     private fun command(cdb: ByteArray, dataLength: Int, input: Boolean, requestSenseOnFailure: Boolean = true): ByteArray {
@@ -598,7 +629,7 @@ class UsbMassStorageWriter(
                         command(byteArrayOf(0x03, 0, 0, 0, 18, 0), 18, true, requestSenseOnFailure = false)
                     }.getOrNull()
                 } else null
-                error(formatScsiFailure(sense))
+                throw ScsiCommandFailure(sense)
             }
             2 -> error("USB Mass Storage BOT phase error; the device transport may need to be reset.")
             else -> error("USB device returned an invalid BOT command status: $status.")
@@ -718,6 +749,16 @@ class UsbMassStorageWriter(
             return "SCSI command failed: $name (sense key 0x%02x, ASC/ASCQ 0x%02x/0x%02x)."
                 .format(sense.key, sense.asc, sense.ascq)
         }
+
+        internal fun isUnsupportedSynchronizeCache(senseData: ByteArray?): Boolean =
+            senseData?.let(::parseSenseData)?.let {
+                it.key == 0x05 && it.asc == 0x20 && it.ascq == 0x00
+            } == true
+
+        internal fun isTransientReadinessSense(senseData: ByteArray?): Boolean =
+            senseData?.let(::parseSenseData)?.let {
+                it.key == 0x06 || (it.key == 0x02 && it.asc == 0x04 && it.ascq in 0x00..0x01)
+            } == true
 
         internal fun digestBytesMatch(source: ByteArray, device: ByteArray): Boolean = MessageDigest.isEqual(source, device)
 
